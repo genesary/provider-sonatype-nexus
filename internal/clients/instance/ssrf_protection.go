@@ -74,18 +74,24 @@ func IsDefaultSSRFProtection(observed *v395.SsrfProtectionConfigurationXO) bool 
 }
 
 // GenerateSSRFProtectionUpdate builds the SSRF protection configuration from
-// the CR spec.
-func GenerateSSRFProtectionUpdate(params *instancev1alpha1.SSRFProtectionParameters) v395.SsrfProtectionConfigurationXO {
+// the CR spec. Nexus replaces the exceptions on update, clearing the ones the
+// request leaves out. Exceptions the spec leaves unset are not managed, so
+// they are copied from current, the observed configuration.
+func GenerateSSRFProtectionUpdate(params *instancev1alpha1.SSRFProtectionParameters, current *instancev1alpha1.SSRFProtectionObservation) v395.SsrfProtectionConfigurationXO {
+	if current == nil {
+		current = &instancev1alpha1.SSRFProtectionObservation{}
+	}
+
 	return v395.SsrfProtectionConfigurationXO{
 		Enabled:        ptr.Deref(params.Enabled, true),
-		AllowedIPs:     params.AllowedIPs,
-		AllowedDomains: params.AllowedDomains,
+		AllowedIPs:     helpers.SliceOr(params.AllowedIPs, current.AllowedIPs),
+		AllowedDomains: helpers.SliceOr(params.AllowedDomains, current.AllowedDomains),
 	}
 }
 
 // IsSSRFProtectionUpToDate returns true when the Nexus SSRF protection
 // settings match the CR spec. Nexus trims, de-duplicates and reorders the
-// exceptions, so they are compared as sets.
+// exceptions, so they are compared as sets, and only when the spec sets them.
 func IsSSRFProtectionUpToDate(cr *instancev1alpha1.SSRFProtection, observed *v395.SsrfProtectionConfigurationXO) bool {
 	params := cr.Spec.ForProvider
 
@@ -93,11 +99,11 @@ func IsSSRFProtectionUpToDate(cr *instancev1alpha1.SSRFProtection, observed *v39
 		return false
 	}
 
-	if !helpers.AreSlicesEqualDeDuped(params.AllowedIPs, observed.AllowedIPs) {
+	if params.AllowedIPs != nil && !helpers.AreSlicesEqualDeDuped(params.AllowedIPs, observed.AllowedIPs) {
 		return false
 	}
 
-	return helpers.AreSlicesEqualDeDuped(params.AllowedDomains, observed.AllowedDomains)
+	return params.AllowedDomains == nil || helpers.AreSlicesEqualDeDuped(params.AllowedDomains, observed.AllowedDomains)
 }
 
 // GenerateSSRFProtectionObservation converts the SSRF protection settings to

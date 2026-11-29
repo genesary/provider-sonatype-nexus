@@ -44,11 +44,12 @@ type HTTPClientParameters struct {
 	HTTPSProxy *HTTPClientProxy `json:"httpsProxy,omitempty"`
 
 	// NonProxyHosts are the hosts reached without a proxy. Nexus accepts
-	// wildcards such as *.example.com.
+	// wildcards such as *.example.com. Left unset, they are not managed and
+	// keep whatever Nexus holds; an empty list removes them all.
 	// +kubebuilder:validation:Optional
 	// +listType=set
 	// +kubebuilder:validation:items:Pattern=`^\S+$`
-	NonProxyHosts []string `json:"nonProxyHosts,omitempty"`
+	NonProxyHosts []string `json:"nonProxyHosts"`
 }
 
 // HTTPClientProxy is a proxy server for outbound requests.

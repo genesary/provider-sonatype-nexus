@@ -70,6 +70,9 @@ spec:
                       For repository-admin: BROWSE, READ, EDIT, ADD, DELETE, ALL
                       For repository-content-selector: BROWSE, READ, EDIT, ADD, DELETE, ALL
                       For script: READ, BROWSE, RUN, EDIT, ADD, DELETE, ALL
+                      Nexus requires at least one action for every type but wildcard. Left
+                      unset, the actions of an existing privilege are not managed and keep
+                      whatever Nexus holds.
                     items:
                       type: string
                     type: array

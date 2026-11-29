@@ -65,21 +65,20 @@ func (c *httpSettingsClient) Reset(ctx context.Context) error {
 
 // GenerateHTTPSettingsUpdate builds the HTTP client settings from the CR
 // spec. Nexus replaces all settings on update and requires the timeout and
-// retries, so the user agent suffix, timeout and retries the spec leaves
-// unset are copied from current, the settings Nexus holds.
+// retries, so the user agent suffix, timeout, retries and non-proxy hosts the
+// spec leaves unset are copied from current, the settings Nexus holds.
 func GenerateHTTPSettingsUpdate(params *instancev1alpha1.HTTPClientParameters, current *v395.HttpSettingsXo, passwords HTTPProxyPasswords) v395.HttpSettingsXo {
 	settings := v395.HttpSettingsXo{
-		HttpProxy:  *v395.NewNullableProxySettingsXo(generateProxySettings(params.HTTPProxy, passwords.HTTP)),
-		HttpsProxy: *v395.NewNullableProxySettingsXo(generateProxySettings(params.HTTPSProxy, passwords.HTTPS)),
-		// Never nil: a nil slice is omitted from the request, which would not
-		// clear the non-proxy hosts the spec no longer lists.
-		NonProxyHosts: append([]string{}, params.NonProxyHosts...),
+		HttpProxy:     *v395.NewNullableProxySettingsXo(generateProxySettings(params.HTTPProxy, passwords.HTTP)),
+		HttpsProxy:    *v395.NewNullableProxySettingsXo(generateProxySettings(params.HTTPSProxy, passwords.HTTPS)),
+		NonProxyHosts: params.NonProxyHosts,
 	}
 
 	if current != nil {
 		settings.UserAgent = current.UserAgent
 		settings.Timeout = current.Timeout
 		settings.Retries = current.Retries
+		settings.NonProxyHosts = helpers.SliceOr(params.NonProxyHosts, current.NonProxyHosts)
 	}
 
 	if params.UserAgentSuffix != nil {
@@ -124,8 +123,9 @@ func generateProxySettings(proxy *instancev1alpha1.HTTPClientProxy, password str
 }
 
 // IsHTTPSettingsUpToDate returns true when the Nexus HTTP client settings
-// match the CR spec. The user agent suffix, timeout and retries are only
-// compared when the spec sets them, and proxy passwords never are: Nexus does
+// match the CR spec. The user agent suffix, timeout, retries and non-proxy
+// hosts are only compared when the spec sets them, and proxy passwords never
+// are: Nexus does
 // not report them, so the controller tracks them by fingerprint instead.
 func IsHTTPSettingsUpToDate(cr *instancev1alpha1.HTTPClient, observed *v395.HttpSettingsXo) bool {
 	params := cr.Spec.ForProvider
@@ -150,7 +150,7 @@ func IsHTTPSettingsUpToDate(cr *instancev1alpha1.HTTPClient, observed *v395.Http
 		return false
 	}
 
-	return helpers.AreSlicesEqualDeDuped(params.NonProxyHosts, observed.NonProxyHosts)
+	return params.NonProxyHosts == nil || helpers.AreSlicesEqualDeDuped(params.NonProxyHosts, observed.NonProxyHosts)
 }
 
 // isProxyUpToDate reports whether an observed proxy matches the spec. A

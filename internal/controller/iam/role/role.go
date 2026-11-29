@@ -125,7 +125,7 @@ func (e *external) Observe(ctx context.Context, roleRes *iamv1alpha1.Role) (mana
 
 // Create creates the desired Role in Nexus.
 func (e *external) Create(ctx context.Context, roleRes *iamv1alpha1.Role) (managed.ExternalCreation, error) {
-	roleData := iamclient.GenerateRole(roleRes)
+	roleData := iamclient.GenerateRole(roleRes, nil)
 
 	err := e.client.Create(ctx, roleData)
 	if err != nil {
@@ -141,7 +141,8 @@ func (e *external) Create(ctx context.Context, roleRes *iamv1alpha1.Role) (manag
 func (e *external) Update(ctx context.Context, roleRes *iamv1alpha1.Role) (managed.ExternalUpdate, error) {
 	roleID := helpers.ExternalNameOr(roleRes, roleRes.Spec.ForProvider.ID)
 
-	roleData := iamclient.GenerateRole(roleRes)
+	// Observe recorded the role Nexus holds just before.
+	roleData := iamclient.GenerateRole(roleRes, &roleRes.Status.AtProvider)
 
 	err := e.client.Update(ctx, roleID, roleData)
 	if err != nil {

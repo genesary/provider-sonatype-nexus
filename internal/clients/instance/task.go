@@ -133,15 +133,19 @@ func GenerateTaskCreate(params *instancev1alpha1.TaskParameters) v395.TaskTempla
 // properties Nexus reports for the task. Nexus merges the properties of an
 // update into the ones it holds, and removes a property sent with an empty
 // value, so every observed property the spec leaves out is sent empty: the
-// spec is the complete set. Unlike properties, an alert email left out of
-// an update is cleared, so an unset one is simply omitted. The type cannot
-// change, and Nexus rejects an update that carries it.
+// spec is the complete set. Properties the spec leaves unset altogether are
+// not managed, so none is sent and Nexus keeps its own. Unlike properties,
+// an alert email left out of an update is cleared, so an unset one is simply
+// omitted. The type cannot change, and Nexus rejects an update that carries
+// it.
 func GenerateTaskUpdate(params *instancev1alpha1.TaskParameters, observedProperties map[string]string) v395.UpdateTasksRequest {
 	properties := desiredTaskProperties(params.Properties)
 
-	for key := range observedProperties {
-		if _, ok := properties[key]; !ok {
-			properties[key] = ""
+	if params.Properties != nil {
+		for key := range observedProperties {
+			if _, ok := properties[key]; !ok {
+				properties[key] = ""
+			}
 		}
 	}
 
@@ -196,7 +200,8 @@ func IsTaskUpToDate(params *instancev1alpha1.TaskParameters, observed *v395.Task
 		return false
 	}
 
-	return maps.Equal(desiredTaskProperties(params.Properties), observed.GetProperties())
+	// Properties the spec leaves unset are not managed.
+	return params.Properties == nil || maps.Equal(desiredTaskProperties(params.Properties), observed.GetProperties())
 }
 
 // isTaskScheduleUpToDate reports whether the schedule Nexus reports for a

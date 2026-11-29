@@ -72,7 +72,9 @@ spec:
                   allowedDomains:
                     description: |-
                       AllowedDomains are the domain names allowed to bypass SSRF protection.
-                      Nexus compares them as a set, so their order does not matter.
+                      Nexus compares them as a set, so their order does not matter. Left
+                      unset, they are not managed and keep whatever Nexus holds; an empty
+                      list removes them all.
                     items:
                       pattern: ^\S+$
                       type: string
@@ -81,7 +83,9 @@ spec:
                   allowedIPs:
                     description: |-
                       AllowedIPs are the IP addresses allowed to bypass SSRF protection.
-                      Nexus compares them as a set, so their order does not matter.
+                      Nexus compares them as a set, so their order does not matter. Left
+                      unset, they are not managed and keep whatever Nexus holds; an empty
+                      list removes them all.
                     items:
                       pattern: ^\S+$
                       type: string

@@ -209,7 +209,7 @@ func (e *external) applySettings(ctx context.Context, httpClient *instancev1alph
 	var current *v395.HttpSettingsXo
 
 	params := httpClient.Spec.ForProvider
-	if params.UserAgentSuffix == nil || params.TimeoutSeconds == nil || params.Retries == nil {
+	if params.UserAgentSuffix == nil || params.TimeoutSeconds == nil || params.Retries == nil || params.NonProxyHosts == nil {
 		current, err = e.client.Get(ctx)
 		if err != nil {
 			return "", errors.Wrap(err, errGetHTTP)

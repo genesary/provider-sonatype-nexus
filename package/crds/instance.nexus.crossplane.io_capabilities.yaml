@@ -69,8 +69,10 @@ spec:
                   properties:
                     additionalProperties:
                       type: string
-                    description: Properties are type-specific key/value configuration
-                      pairs.
+                    description: |-
+                      Properties are type-specific key/value configuration pairs. Left
+                      unset, the properties of an existing capability are not managed and
+                      keep whatever Nexus holds; an empty map removes them all.
                     type: object
                   typeId:
                     description: TypeId is the capability type identifier (e.g. "DockerBearerTokenRealm").

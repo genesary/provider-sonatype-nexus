@@ -144,7 +144,10 @@ func (e *external) Disconnect(_ context.Context) error {
 	return nil
 }
 
-// apply replaces the Nexus SSRF protection settings with the spec.
+// apply replaces the Nexus SSRF protection settings with the spec. The
+// exceptions the spec leaves unset keep the ones Observe recorded just before.
 func (e *external) apply(ctx context.Context, ssrf *instancev1alpha1.SSRFProtection) error {
-	return errors.Wrap(e.client.Update(ctx, instanceclient.GenerateSSRFProtectionUpdate(&ssrf.Spec.ForProvider)), errUpdateSSRF)
+	update := instanceclient.GenerateSSRFProtectionUpdate(&ssrf.Spec.ForProvider, &ssrf.Status.AtProvider)
+
+	return errors.Wrap(e.client.Update(ctx, update), errUpdateSSRF)
 }

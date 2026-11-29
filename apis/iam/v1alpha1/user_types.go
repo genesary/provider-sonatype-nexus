@@ -33,9 +33,11 @@ type UserParameters struct {
 	// +kubebuilder:validation:Optional
 	Status *string `json:"status,omitempty"`
 
-	// Roles assigned to the user.
+	// Roles assigned to the user. Left unset, along with roleRefs and
+	// roleSelector, the roles of the user are not managed and keep whatever
+	// Nexus holds; an empty list removes them all.
 	// +kubebuilder:validation:Optional
-	Roles []string `json:"roles,omitempty"`
+	Roles []string `json:"roles"`
 
 	// RoleRefs resolve roles from Role managed resources in the User's
 	// namespace. Resolved IDs replace roles.

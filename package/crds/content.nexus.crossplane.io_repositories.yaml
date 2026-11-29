@@ -218,7 +218,10 @@ spec:
                             type: object
                         type: object
                       policyNames:
-                        description: PolicyNames is a list of cleanup policy names.
+                        description: |-
+                          PolicyNames is a list of cleanup policy names. Left unset, along with
+                          policyNameRefs and policyNameSelector, the cleanup policies are not
+                          managed and keep whatever Nexus holds; an empty list removes them all.
                         items:
                           type: string
                         type: array
@@ -377,8 +380,10 @@ spec:
                         - enabled
                         type: object
                       foreignLayerUrlWhitelist:
-                        description: ForeignLayerUrlWhitelist is a list of regex patterns
-                          for allowed foreign layer URLs.
+                        description: |-
+                          ForeignLayerUrlWhitelist is a list of regex patterns for allowed foreign layer URLs.
+                          Left unset, the patterns are not managed and keep whatever Nexus holds;
+                          an empty list removes them all.
                         items:
                           type: string
                         type: array
@@ -537,7 +542,11 @@ spec:
                             type: object
                         type: object
                       memberNames:
-                        description: MemberNames is a list of member repository names.
+                        description: |-
+                          MemberNames is a list of member repository names. Nexus requires at
+                          least one member. Left unset, along with memberNameRefs and
+                          memberNameSelector, the members of an existing group are not managed
+                          and keep whatever Nexus holds.
                         items:
                           type: string
                         type: array
@@ -823,8 +832,10 @@ spec:
                         - enabled
                         type: object
                       foreignLayerUrlWhitelist:
-                        description: ForeignLayerUrlWhitelist is a list of regex patterns
-                          for allowed foreign layer URLs.
+                        description: |-
+                          ForeignLayerUrlWhitelist is a list of regex patterns for allowed foreign layer URLs.
+                          Left unset, the patterns are not managed and keep whatever Nexus holds;
+                          an empty list removes them all.
                         items:
                           type: string
                         type: array
@@ -1320,6 +1331,13 @@ spec:
                       Nexus, which Nexus never reports back. It changes when a referenced
                       Secret changes or is repointed, which triggers an update.
                     type: string
+                  foreignLayerUrlWhitelist:
+                    description: |-
+                      ForeignLayerUrlWhitelist are the patterns of the foreign layer URLs a
+                      Docker or OCI proxy repository allows.
+                    items:
+                      type: string
+                    type: array
                   memberNames:
                     description: MemberNames are the members of a group repository.
                     items:

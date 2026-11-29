@@ -63,17 +63,25 @@ func (c *roleClient) Delete(ctx context.Context, id string) error {
 
 // GenerateRole converts a Role CR to the Nexus API type.
 //
-// Privileges and roles are always submitted, empty included, so that removing
-// every entry from the spec removes it from Nexus too.
-func GenerateRole(roleRes *iamv1alpha1.Role) v395.RoleXORequest {
+// Nexus replaces the privileges and roles of a role on update, clearing the
+// ones the request leaves out. Privileges and roles the spec leaves unset are
+// not managed, so they are copied from current, the role Nexus holds, when
+// there is one. The ones the spec sets are submitted as they are, empty
+// included, so that removing every entry from the spec removes it from Nexus
+// too.
+func GenerateRole(roleRes *iamv1alpha1.Role, current *iamv1alpha1.RoleObservation) v395.RoleXORequest {
 	spec := roleRes.Spec.ForProvider
+
+	if current == nil {
+		current = &iamv1alpha1.RoleObservation{}
+	}
 
 	return v395.RoleXORequest{
 		Id:          spec.ID,
 		Name:        spec.Name,
 		Description: new(ptr.Deref(spec.Description, "")),
-		Privileges:  nonNilStrings(spec.Privileges),
-		Roles:       nonNilStrings(spec.Roles),
+		Privileges:  helpers.SliceOr(spec.Privileges, current.Privileges),
+		Roles:       helpers.SliceOr(spec.Roles, current.Roles),
 	}
 }
 
@@ -94,16 +102,6 @@ func GenerateRoleObservation(observed *v395.RoleXOResponse) iamv1alpha1.RoleObse
 	}
 }
 
-// nonNilStrings returns values, or an empty slice when values is nil, so that
-// the list is submitted as [] rather than left out of the payload.
-func nonNilStrings(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-
-	return values
-}
-
 // IsRoleUpToDate reports whether the CR spec matches the observed Role.
 func IsRoleUpToDate(roleRes *iamv1alpha1.Role) bool {
 	obs := roleRes.Status.AtProvider
@@ -118,11 +116,14 @@ func IsRoleUpToDate(roleRes *iamv1alpha1.Role) bool {
 		return false
 	}
 
-	if !helpers.AreStringSlicesEqual(roleRes.Spec.ForProvider.Privileges, obs.Privileges) {
+	// Privileges and roles the spec leaves unset are not managed.
+	privileges := roleRes.Spec.ForProvider.Privileges
+	if privileges != nil && !helpers.AreStringSlicesEqual(privileges, obs.Privileges) {
 		return false
 	}
 
-	if !helpers.AreStringSlicesEqual(roleRes.Spec.ForProvider.Roles, obs.Roles) {
+	roles := roleRes.Spec.ForProvider.Roles
+	if roles != nil && !helpers.AreStringSlicesEqual(roles, obs.Roles) {
 		return false
 	}
 

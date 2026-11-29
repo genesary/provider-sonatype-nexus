@@ -163,7 +163,10 @@ func (e *external) Create(ctx context.Context, capabilityCR *instancev1alpha1.Ca
 func (e *external) Update(ctx context.Context, capabilityCR *instancev1alpha1.Capability) (managed.ExternalUpdate, error) {
 	id := meta.GetExternalName(capabilityCR)
 
-	err := e.client.Update(ctx, id, instanceclient.GenerateCapabilityUpdate(&capabilityCR.Spec.ForProvider, id))
+	// Observe recorded the properties Nexus holds just before.
+	update := instanceclient.GenerateCapabilityUpdate(&capabilityCR.Spec.ForProvider, id, capabilityCR.Status.AtProvider.Properties)
+
+	err := e.client.Update(ctx, id, update)
 	if err != nil {
 		return managed.ExternalUpdate{}, errors.Wrap(err, errUpdateCap)
 	}

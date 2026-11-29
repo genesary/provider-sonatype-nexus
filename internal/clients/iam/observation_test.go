@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"slices"
 	"testing"
 
 	v395 "github.com/sonatype-nexus-community/nexus-repo-api-client-go/v395"
@@ -96,6 +97,73 @@ func TestIsRoleUpToDate_DescriptionDropped(t *testing.T) {
 
 	if IsRoleUpToDate(cr) {
 		t.Error("IsRoleUpToDate() = true, want false when the description was dropped")
+	}
+}
+
+// TestRoleUnsetListsAreNotManaged tests that privileges and roles the spec
+// leaves unset are neither compared nor cleared: Nexus replaces both lists on
+// update, so an update carries the ones it holds. Empty lists are managed.
+func TestRoleUnsetListsAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	cr := &iamv1alpha1.Role{}
+	cr.Spec.ForProvider = iamv1alpha1.RoleParameters{ID: "dev", Name: "dev", Description: new("")}
+	cr.Status.AtProvider = GenerateRoleObservation(&v395.RoleXOResponse{
+		Id:         new("dev"),
+		Name:       new("dev"),
+		Privileges: []string{"nx-all"},
+		Roles:      []string{"nx-anonymous"},
+	})
+
+	if !IsRoleUpToDate(cr) {
+		t.Error("IsRoleUpToDate() = false, want true when the spec leaves the lists unset")
+	}
+
+	update := GenerateRole(cr, &cr.Status.AtProvider)
+	if !slices.Equal(update.Privileges, []string{"nx-all"}) || !slices.Equal(update.Roles, []string{"nx-anonymous"}) {
+		t.Errorf("GenerateRole() = %+v, want the observed privileges and roles kept", update)
+	}
+
+	if create := GenerateRole(cr, nil); create.Privileges != nil || create.Roles != nil {
+		t.Errorf("GenerateRole() = %+v, want no lists on creation", create)
+	}
+
+	cr.Spec.ForProvider.Privileges = []string{}
+
+	if IsRoleUpToDate(cr) {
+		t.Error("IsRoleUpToDate() = true, want false when the spec empties the privileges")
+	}
+
+	update = GenerateRole(cr, &cr.Status.AtProvider)
+	if update.Privileges == nil || len(update.Privileges) != 0 {
+		t.Errorf("GenerateRole() privileges = %#v, want an empty list", update.Privileges)
+	}
+}
+
+// TestUserUnsetRolesAreNotManaged tests that roles the spec leaves unset are
+// neither compared nor cleared, since Nexus replaces them on update.
+func TestUserUnsetRolesAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	cr := newUserCR(&v395.ApiUser{UserId: "alice", Status: "active", Source: "default", Roles: []string{"nx-admin"}})
+	cr.Spec.ForProvider.Roles = nil
+
+	if !IsUserUpToDate(cr) {
+		t.Error("IsUserUpToDate() = false, want true when the spec leaves the roles unset")
+	}
+
+	if got := GenerateUserUpdate(cr).Roles; !slices.Equal(got, []string{"nx-admin"}) {
+		t.Errorf("GenerateUserUpdate() roles = %v, want the observed [nx-admin]", got)
+	}
+
+	cr.Spec.ForProvider.Roles = []string{}
+
+	if IsUserUpToDate(cr) {
+		t.Error("IsUserUpToDate() = true, want false when the spec empties the roles")
+	}
+
+	if got := GenerateUserUpdate(cr).Roles; got == nil || len(got) != 0 {
+		t.Errorf("GenerateUserUpdate() roles = %#v, want an empty list", got)
 	}
 }
 

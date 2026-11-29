@@ -22,9 +22,11 @@ type CapabilityParameters struct {
 	// +kubebuilder:validation:Optional
 	Notes string `json:"notes,omitempty"`
 
-	// Properties are type-specific key/value configuration pairs.
+	// Properties are type-specific key/value configuration pairs. Left
+	// unset, the properties of an existing capability are not managed and
+	// keep whatever Nexus holds; an empty map removes them all.
 	// +kubebuilder:validation:Optional
-	Properties map[string]string `json:"properties,omitempty"`
+	Properties map[string]string `json:"properties"`
 }
 
 // CapabilityObservation represents the observed state of a Capability.

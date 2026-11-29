@@ -3,6 +3,7 @@ package instance_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -79,7 +80,7 @@ func TestGenerateCapabilityUpdate(t *testing.T) {
 
 	cr := newCR("DockerBearerTokenRealm", false, "updated", map[string]string{"a": "b"})
 
-	got := instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-xyz")
+	got := instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-xyz", map[string]string{"a": "observed", "c": "d"})
 
 	if got.GetId() != "id-xyz" {
 		t.Errorf("ID = %q, want id-xyz", got.GetId())
@@ -97,22 +98,43 @@ func TestGenerateCapabilityUpdate(t *testing.T) {
 		t.Errorf("Notes = %q, want updated", got.GetNotes())
 	}
 
-	if got.GetProperties()["a"] != "b" {
-		t.Errorf("Properties[a] = %q, want b", got.GetProperties()["a"])
+	if !maps.Equal(got.GetProperties(), map[string]string{"a": "b"}) {
+		t.Errorf("Properties = %v, want the spec's [a:b] only", got.GetProperties())
 	}
 }
 
-// TestGenerateCapabilityUpdate_NilProperties tests GenerateCapabilityUpdate
-// with nil properties.
+// TestGenerateCapabilityUpdate_NilProperties tests that
+// GenerateCapabilityUpdate keeps the properties Nexus holds when the spec
+// leaves them unset, since Nexus replaces them on update.
 func TestGenerateCapabilityUpdate_NilProperties(t *testing.T) {
 	t.Parallel()
 
 	cr := newCR("DockerBearerTokenRealm", true, "", nil)
 
-	got := instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-abc")
+	got := instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-abc", map[string]string{"k": "v"})
 
-	if got.GetProperties() == nil {
+	if !maps.Equal(got.GetProperties(), map[string]string{"k": "v"}) {
+		t.Errorf("Properties = %v, want the observed [k:v]", got.GetProperties())
+	}
+
+	// Nexus fails on an update without properties.
+	got = instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-abc", nil)
+	if got.Properties == nil || got.GetProperties() == nil {
 		t.Error("Properties should not be nil")
+	}
+}
+
+// TestGenerateCapabilityUpdate_EmptyProperties tests that an empty map in the
+// spec removes every property.
+func TestGenerateCapabilityUpdate_EmptyProperties(t *testing.T) {
+	t.Parallel()
+
+	cr := newCR("DockerBearerTokenRealm", true, "", map[string]string{})
+
+	got := instanceclient.GenerateCapabilityUpdate(&cr.Spec.ForProvider, "id-abc", map[string]string{"k": "v"})
+
+	if got.GetProperties() == nil || len(got.GetProperties()) != 0 {
+		t.Errorf("Properties = %v, want an empty map", got.GetProperties())
 	}
 }
 
@@ -176,6 +198,26 @@ func TestIsCapabilityUpToDate(t *testing.T) {
 				Type:       new("DockerBearerTokenRealm"),
 				Enabled:    new(true),
 				Properties: new(map[string]string{}),
+			},
+			want: false,
+		},
+		{
+			name: "NilDesiredPropertiesAreNotManaged",
+			cr:   newCR("DockerBearerTokenRealm", true, "", nil),
+			observed: &instanceclient.Capability{
+				Type:       new("DockerBearerTokenRealm"),
+				Enabled:    new(true),
+				Properties: new(map[string]string{"k": "v"}),
+			},
+			want: true,
+		},
+		{
+			name: "EmptyDesiredPropertiesAreManaged",
+			cr:   newCR("DockerBearerTokenRealm", true, "", map[string]string{}),
+			observed: &instanceclient.Capability{
+				Type:       new("DockerBearerTokenRealm"),
+				Enabled:    new(true),
+				Properties: new(map[string]string{"k": "v"}),
 			},
 			want: false,
 		},

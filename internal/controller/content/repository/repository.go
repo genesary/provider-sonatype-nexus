@@ -244,6 +244,9 @@ func (e *external) Update(ctx context.Context, repoCR *repositoryv1alpha1.Reposi
 		return managed.ExternalUpdate{}, err
 	}
 
+	// Observe recorded the repository Nexus holds just before.
+	desired.current = &repoCR.Status.AtProvider
+
 	err = handler.Update(ctx, e.client, repositoryName(repoCR), repoCR.Spec.ForProvider.Type, desired)
 	if err != nil {
 		return managed.ExternalUpdate{}, errors.Wrap(err, errUpdateRepository)

@@ -47,6 +47,10 @@ func readyExternalName(self string) reference.ExtractValueFn {
 // out, so that a selector matching the referencing resource does not make it
 // contain itself; pass an empty self when the target is of another kind.
 // Targets an Optional policy skipped because they are not Ready are left out.
+//
+// A field that none of values, refs and selector sets is left unset rather
+// than resolved to an empty list: an unset field is not managed, while an
+// empty one asks for no names at all.
 func Names(
 	ctx context.Context,
 	resolver *reference.APIResolver,
@@ -56,6 +60,10 @@ func Names(
 	refs *[]xpv2.Reference,
 	selector *xpv2.Selector,
 ) error {
+	if *values == nil && len(*refs) == 0 && selector == nil {
+		return nil
+	}
+
 	rsp, err := resolver.ResolveMultiple(ctx, reference.MultiResolutionRequest{
 		CurrentValues: *values,
 		References:    *refs,

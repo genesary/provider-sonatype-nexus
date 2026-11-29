@@ -1,11 +1,17 @@
 package iam
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"k8s.io/utils/ptr"
 
 	iamv1alpha1 "github.com/genesary/provider-sonatype-nexus/apis/iam/v1alpha1"
+	"github.com/genesary/provider-sonatype-nexus/internal/clients/nexus"
 )
 
 // newPrivilegeCR returns a Privilege CR of the given type whose observation
@@ -192,5 +198,52 @@ func TestIsPrivilegeUpToDate_DescriptionDropped(t *testing.T) {
 
 	if IsPrivilegeUpToDate(cr) {
 		t.Error("IsPrivilegeUpToDate() = true, want false when the description was dropped")
+	}
+}
+
+// TestPrivilegeUnsetActionsAreNotManaged tests that actions the spec leaves
+// unset are not compared, and that an update carries the observed ones:
+// Nexus replaces the actions on update, and rejects an update without any.
+func TestPrivilegeUnsetActionsAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	cr := newPrivilegeCR(privilegeTypeApplication, func(p *iamv1alpha1.PrivilegeParameters) {
+		p.Domain = new("blobstores")
+	})
+	cr.Spec.ForProvider.Actions = nil
+
+	if !IsPrivilegeUpToDate(cr) {
+		t.Error("IsPrivilegeUpToDate() = false, want true when the spec leaves the actions unset")
+	}
+
+	var sent struct {
+		Actions []string `json:"actions"`
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := NewPrivilegeClient(nexus.Credentials{URL: server.URL, Username: "admin", Password: "password"})
+	if err != nil {
+		t.Fatalf("NewPrivilegeClient() error = %v", err)
+	}
+
+	err = client.Update(context.Background(), "priv", cr)
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+
+	if !slices.Equal(sent.Actions, []string{"READ", "BROWSE"}) {
+		t.Errorf("Update() actions = %v, want the observed [READ BROWSE]", sent.Actions)
+	}
+
+	cr.Spec.ForProvider.Actions = []string{"READ"}
+
+	if IsPrivilegeUpToDate(cr) {
+		t.Error("IsPrivilegeUpToDate() = true, want false when the spec sets other actions")
 	}
 }

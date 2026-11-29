@@ -558,7 +558,7 @@ func TestSharedBuildersApplyOptionalBlocks(t *testing.T) {
 	desired := newDesired("raw", repoTypeProxy)
 	desired.httpPassword = "password"
 	desired.repo.Spec.ForProvider.RoutingRule = new("block-all")
-	desired.repo.Spec.ForProvider.Cleanup = &repositoryv1alpha1.RepositoryCleanup{}
+	desired.repo.Spec.ForProvider.Cleanup = &repositoryv1alpha1.RepositoryCleanup{PolicyNames: []string{}}
 	desired.repo.Spec.ForProvider.Group = &repositoryv1alpha1.GroupConfig{MemberNames: []string{"a"}, WritableMember: new("a")}
 	desired.repo.Spec.ForProvider.HTTPClient = &repositoryv1alpha1.HTTPClientConfig{
 		Authentication: &repositoryv1alpha1.HTTPClientAuthentication{Type: new("username"), Username: new("user")},
@@ -570,7 +570,7 @@ func TestSharedBuildersApplyOptionalBlocks(t *testing.T) {
 	}
 
 	if proxyRepo.Cleanup == nil || proxyRepo.Cleanup.PolicyNames == nil {
-		t.Error("buildProxy() dropped an empty cleanup block, which clears the policies")
+		t.Error("buildProxy() dropped an empty policy list, which clears the policies")
 	}
 
 	preemptive := buildPreemptiveProxy[v395.PypiProxyRepositoryApiRequest](desired)
@@ -584,5 +584,63 @@ func TestSharedBuildersApplyOptionalBlocks(t *testing.T) {
 
 	if got := buildDockerHosted(desired).Storage; got.WritePolicy != defaultWritePolicy || got.BlobStoreName != defaultBlobStoreName {
 		t.Errorf("buildDockerHosted() storage = %+v, want the hosted defaults", got)
+	}
+}
+
+// TestUnsetListsAreNotManaged checks that the cleanup policies, group members
+// and foreign layer URL whitelist the spec leaves unset are left out of drift
+// detection and kept by an update, which carries the ones Nexus holds since
+// Nexus clears or rejects what an update leaves out. Empty lists are sent.
+func TestUnsetListsAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	current := &repositoryv1alpha1.RepositoryObservation{
+		CleanupPolicyNames:       []string{"weekly"},
+		MemberNames:              []string{"maven-central"},
+		ForeignLayerUrlWhitelist: []string{".*"},
+	}
+
+	desired := newDesired("docker", repoTypeProxy)
+	desired.repo.Spec.ForProvider.Cleanup = &repositoryv1alpha1.RepositoryCleanup{}
+	desired.repo.Spec.ForProvider.DockerProxy = &repositoryv1alpha1.ContainerProxyConfig{}
+
+	// Drift detection and creation have no current repository.
+	if got := buildDockerProxy(desired); got.Cleanup != nil || got.DockerProxy.ForeignLayerUrlWhitelist != nil {
+		t.Errorf("buildDockerProxy() cleanup = %+v, whitelist = %v, want neither", got.Cleanup, got.DockerProxy.ForeignLayerUrlWhitelist)
+	}
+
+	if got := buildGroup[v395.MavenGroupRepositoryApiRequest](desired).Group.MemberNames; got != nil {
+		t.Errorf("buildGroup() members = %v, want none", got)
+	}
+
+	desired.current = current
+
+	proxy := buildDockerProxy(desired)
+	if proxy.Cleanup == nil || !slices.Equal(proxy.Cleanup.PolicyNames, []string{"weekly"}) {
+		t.Errorf("buildDockerProxy() cleanup = %+v, want the observed [weekly]", proxy.Cleanup)
+	}
+
+	if !slices.Equal(proxy.DockerProxy.ForeignLayerUrlWhitelist, []string{".*"}) {
+		t.Errorf("buildDockerProxy() whitelist = %v, want the observed [.*]", proxy.DockerProxy.ForeignLayerUrlWhitelist)
+	}
+
+	if got := buildOciProxy(desired).OciProxy.ForeignLayerUrlWhitelist; !slices.Equal(got, []string{".*"}) {
+		t.Errorf("buildOciProxy() whitelist = %v, want the observed [.*]", got)
+	}
+
+	if got := buildDeployGroup[v395.NpmGroupRepositoryApiRequest](desired).Group.MemberNames; !slices.Equal(got, []string{"maven-central"}) {
+		t.Errorf("buildDeployGroup() members = %v, want the observed [maven-central]", got)
+	}
+
+	desired.repo.Spec.ForProvider.Cleanup.PolicyNames = []string{}
+	desired.repo.Spec.ForProvider.DockerProxy.ForeignLayerUrlWhitelist = []string{}
+
+	proxy = buildDockerProxy(desired)
+	if proxy.Cleanup == nil || proxy.Cleanup.PolicyNames == nil || len(proxy.Cleanup.PolicyNames) != 0 {
+		t.Errorf("buildDockerProxy() cleanup = %+v, want an empty policy list", proxy.Cleanup)
+	}
+
+	if got := proxy.DockerProxy.ForeignLayerUrlWhitelist; got == nil || len(got) != 0 {
+		t.Errorf("buildDockerProxy() whitelist = %#v, want an empty list", got)
 	}
 }
