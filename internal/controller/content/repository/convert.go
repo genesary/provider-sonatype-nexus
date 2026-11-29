@@ -5,6 +5,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	repositoryv1alpha1 "github.com/genesary/provider-sonatype-nexus/apis/content/v1alpha1"
+	"github.com/genesary/provider-sonatype-nexus/internal/helpers"
 )
 
 const (
@@ -75,11 +76,27 @@ type desiredRepo struct {
 	// ecrSessionToken is the AWS session token of a Docker proxy's ECR
 	// authentication, resolved from the secret referenced by the spec.
 	ecrSessionToken string
+	// current is the repository Nexus holds, as Observe recorded it just
+	// before an update. Lists the spec leaves unset are not managed, and an
+	// update copies them from current, since Nexus clears the ones the
+	// request leaves out. It is nil for drift detection, which skips the
+	// lists the spec leaves unset, and for creation.
+	current *repositoryv1alpha1.RepositoryObservation
 }
 
 // params returns the desired repository parameters.
 func (d desiredRepo) params() *repositoryv1alpha1.RepositoryParameters {
 	return &d.repo.Spec.ForProvider
+}
+
+// observed returns the repository Nexus holds before an update, or an empty
+// one when there is none.
+func (d desiredRepo) observed() *repositoryv1alpha1.RepositoryObservation {
+	if d.current == nil {
+		return &repositoryv1alpha1.RepositoryObservation{}
+	}
+
+	return d.current
 }
 
 // name returns the Nexus repository name.
@@ -95,21 +112,21 @@ func (d desiredRepo) online() bool {
 
 // cleanup converts the cleanup policy configuration.
 //
-// It returns nil when the spec declares no cleanup block at all, so that the
-// field is left out of the payload rather than clearing policies set
-// elsewhere. When the block is declared the policy list is always sent, empty
-// included, so that removing every policy from the spec removes it from Nexus
-// too. The list is never sent as null: Nexus rejects a null policyNames with
-// an internal error rather than treating it as empty.
+// Policy names the spec leaves unset, the cleanup block included, are not
+// managed: an update carries the ones Nexus holds, and the field is left out
+// of the payload when there are none. When the spec sets them they are
+// always sent, empty included, so that removing every policy from the spec
+// removes it from Nexus too. The list is never sent as null: Nexus rejects a
+// null policyNames with an internal error rather than treating it as empty.
 func (d desiredRepo) cleanup() *v395.CleanupPolicyAttributes {
-	spec := d.params().Cleanup
-	if spec == nil {
-		return nil
+	var policies []string
+	if spec := d.params().Cleanup; spec != nil {
+		policies = spec.PolicyNames
 	}
 
-	policies := spec.PolicyNames
+	policies = helpers.SliceOr(policies, d.observed().CleanupPolicyNames)
 	if policies == nil {
-		policies = []string{}
+		return nil
 	}
 
 	return &v395.CleanupPolicyAttributes{PolicyNames: policies}
@@ -347,23 +364,30 @@ func (d desiredRepo) httpAuth() *v395.HttpClientConnectionAuthenticationAttribut
 
 // group converts the membership of a group repository.
 func (d desiredRepo) group() v395.GroupAttributes {
-	spec := d.params().Group
-	if spec == nil {
-		return v395.GroupAttributes{}
-	}
-
-	return v395.GroupAttributes{MemberNames: spec.MemberNames}
+	return v395.GroupAttributes{MemberNames: d.memberNames()}
 }
 
 // groupDeploy converts the membership of a group repository whose format also
 // supports a writable member.
 func (d desiredRepo) groupDeploy() v395.GroupDeployAttributes {
-	spec := d.params().Group
-	if spec == nil {
-		return v395.GroupDeployAttributes{}
+	attributes := v395.GroupDeployAttributes{MemberNames: d.memberNames()}
+	if spec := d.params().Group; spec != nil {
+		attributes.WritableMember = spec.WritableMember
 	}
 
-	return v395.GroupDeployAttributes{MemberNames: spec.MemberNames, WritableMember: spec.WritableMember}
+	return attributes
+}
+
+// memberNames returns the members of a group repository. Members the spec
+// leaves unset are not managed, and Nexus rejects an update without any, so
+// an update carries the ones Nexus holds.
+func (d desiredRepo) memberNames() []string {
+	var members []string
+	if spec := d.params().Group; spec != nil {
+		members = spec.MemberNames
+	}
+
+	return helpers.SliceOr(members, d.observed().MemberNames)
 }
 
 // maven converts the Maven specific configuration.
@@ -394,7 +418,7 @@ func (d desiredRepo) docker() v395.DockerAttributes {
 // and its AWS ECR authentication, which Nexus removes when an update leaves
 // it out.
 func (d desiredRepo) dockerProxy() v395.DockerProxyAttributes {
-	attributes := containerProxyAttributes(d.params().DockerProxy, defaultDockerIndexType)
+	attributes := containerProxyAttributes(d.params().DockerProxy, defaultDockerIndexType, d.observed().ForeignLayerUrlWhitelist)
 	attributes.EcrAuth = d.ecrAuth()
 
 	return attributes
@@ -451,9 +475,11 @@ func containerAttributes(spec *repositoryv1alpha1.ContainerConfig) v395.DockerAt
 // containerProxyAttributes converts the index settings shared by Docker and
 // OCI proxy repositories. The index type is always sent, the format's default
 // when the spec sets none, so that drift detection notices an index changed
-// outside of the provider.
-func containerProxyAttributes(spec *repositoryv1alpha1.ContainerProxyConfig, defaultIndexType string) v395.DockerProxyAttributes {
-	attributes := v395.DockerProxyAttributes{IndexType: defaultIndexType}
+// outside of the provider. Nexus clears the foreign layer URL whitelist when
+// an update leaves it out, so a whitelist the spec leaves unset, which is not
+// managed, is copied from currentWhitelist, the one Nexus holds.
+func containerProxyAttributes(spec *repositoryv1alpha1.ContainerProxyConfig, defaultIndexType string, currentWhitelist []string) v395.DockerProxyAttributes {
+	attributes := v395.DockerProxyAttributes{IndexType: defaultIndexType, ForeignLayerUrlWhitelist: currentWhitelist}
 	if spec == nil {
 		return attributes
 	}
@@ -461,7 +487,7 @@ func containerProxyAttributes(spec *repositoryv1alpha1.ContainerProxyConfig, def
 	attributes.IndexType = ptr.Deref(spec.IndexType, defaultIndexType)
 	attributes.IndexUrl = spec.IndexURL
 	attributes.CacheForeignLayers = spec.CacheForeignLayers
-	attributes.ForeignLayerUrlWhitelist = spec.ForeignLayerUrlWhitelist
+	attributes.ForeignLayerUrlWhitelist = helpers.SliceOr(spec.ForeignLayerUrlWhitelist, currentWhitelist)
 
 	return attributes
 }
@@ -666,7 +692,7 @@ func (d desiredRepo) oci() v395.OciAttributes {
 // spec sets none, so that removing the block resets a custom index and drift
 // detection notices one set outside of the provider.
 func (d desiredRepo) ociProxy() *v395.OciProxyAttributes {
-	attributes := containerProxyAttributes(d.params().OciProxy, defaultOciIndexType)
+	attributes := containerProxyAttributes(d.params().OciProxy, defaultOciIndexType, d.observed().ForeignLayerUrlWhitelist)
 
 	return &v395.OciProxyAttributes{
 		IndexType:                &attributes.IndexType,

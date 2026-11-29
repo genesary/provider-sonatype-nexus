@@ -164,7 +164,10 @@ spec:
                         type: object
                     type: object
                   roles:
-                    description: Roles assigned to the user.
+                    description: |-
+                      Roles assigned to the user. Left unset, along with roleRefs and
+                      roleSelector, the roles of the user are not managed and keep whatever
+                      Nexus holds; an empty list removes them all.
                     items:
                       type: string
                     type: array

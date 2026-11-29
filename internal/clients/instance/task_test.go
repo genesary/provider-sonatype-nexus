@@ -548,6 +548,38 @@ func TestGenerateTaskUpdate(t *testing.T) {
 	}
 }
 
+// TestTaskUnsetPropertiesAreNotManaged checks that properties the spec
+// leaves unset are neither compared nor removed, while an empty map removes
+// them all.
+func TestTaskUnsetPropertiesAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	params := newWeeklyTaskParams()
+	params.Properties = nil
+
+	observed := newObservedWeeklyTask()
+	observed.Properties = new(map[string]string{"blobstoreName": "default"})
+
+	if !IsTaskUpToDate(&params, observed) {
+		t.Error("IsTaskUpToDate() = false, want true when the spec leaves the properties unset")
+	}
+
+	if got := GenerateTaskUpdate(&params, observed.GetProperties()); got.Properties != nil {
+		t.Errorf("Properties = %v, want none sent, which keeps the Nexus ones", *got.Properties)
+	}
+
+	params.Properties = map[string]string{}
+
+	if IsTaskUpToDate(&params, observed) {
+		t.Error("IsTaskUpToDate() = true, want false when the spec empties the properties")
+	}
+
+	got := GenerateTaskUpdate(&params, observed.GetProperties())
+	if got.Properties == nil || !maps.Equal(*got.Properties, map[string]string{"blobstoreName": ""}) {
+		t.Errorf("Properties = %v, want every observed property removed", got.Properties)
+	}
+}
+
 // TestGenerateTaskUpdateClearsAlertEmail checks that an update for a spec
 // without an alert email omits it, which Nexus treats as clearing it.
 func TestGenerateTaskUpdateClearsAlertEmail(t *testing.T) {

@@ -2,7 +2,9 @@ package v1alpha1
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
@@ -152,6 +154,54 @@ func TestRoleResolveReferences(t *testing.T) {
 				t.Errorf("roles = %v, want %v", role.Spec.ForProvider.Roles, test.wantRoles)
 			}
 		})
+	}
+}
+
+// TestRoleResolveReferencesKeepsUnsetLists checks that privileges and roles
+// set by none of their values, references and selector stay unset rather than
+// resolving to empty lists, which would ask Nexus to remove them all, while
+// empty values stay empty.
+func TestRoleResolveReferencesKeepsUnsetLists(t *testing.T) {
+	t.Parallel()
+
+	reader := newReader(t)
+
+	role := &Role{ObjectMeta: metav1.ObjectMeta{Name: "role", Namespace: "team"}}
+
+	err := role.ResolveReferences(context.Background(), reader)
+	if err != nil {
+		t.Fatalf("ResolveReferences() error = %v", err)
+	}
+
+	if role.Spec.ForProvider.Privileges != nil || role.Spec.ForProvider.Roles != nil {
+		t.Errorf("privileges = %#v, roles = %#v, want both unset", role.Spec.ForProvider.Privileges, role.Spec.ForProvider.Roles)
+	}
+
+	role.Spec.ForProvider.Privileges = []string{}
+
+	err = role.ResolveReferences(context.Background(), reader)
+	if err != nil {
+		t.Fatalf("ResolveReferences() error = %v", err)
+	}
+
+	if role.Spec.ForProvider.Privileges == nil || len(role.Spec.ForProvider.Privileges) != 0 {
+		t.Errorf("privileges = %#v, want an empty list", role.Spec.ForProvider.Privileges)
+	}
+}
+
+// TestRoleListsKeepEmptyApartFromUnset checks that an empty list survives a
+// write of the Role, unlike an unset one: the API server prunes the null of
+// an unset list, while an empty list asks Nexus for no entries at all.
+func TestRoleListsKeepEmptyApartFromUnset(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(RoleParameters{Privileges: []string{}})
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+
+	if !strings.Contains(string(encoded), `"privileges":[]`) || !strings.Contains(string(encoded), `"roles":null`) {
+		t.Errorf("json.Marshal() = %s, want empty privileges and null roles", encoded)
 	}
 }
 

@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"slices"
 	"testing"
 
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
@@ -216,15 +217,32 @@ func TestIsHTTPSettingsUpToDate(t *testing.T) {
 }
 
 // TestGenerateHTTPSettingsUpdate_CarriesUnsetScalars verifies that the user
-// agent, timeout and retries the spec leaves unset keep their Nexus values,
-// since the update replaces every setting.
+// agent, timeout, retries and non-proxy hosts the spec leaves unset keep their
+// Nexus values, since the update replaces every setting.
 func TestGenerateHTTPSettingsUpdate_CarriesUnsetScalars(t *testing.T) {
 	t.Parallel()
 
 	current := newObservedSettings(newObservedProxy())
 	current.UserAgent = *v395.NewNullableString(new("from-nexus"))
+	current.NonProxyHosts = []string{"internal.example.com"}
 
 	got := GenerateHTTPSettingsUpdate(&instancev1alpha1.HTTPClientParameters{}, current, HTTPProxyPasswords{})
+
+	if !slices.Equal(got.NonProxyHosts, []string{"internal.example.com"}) {
+		t.Errorf("NonProxyHosts = %v, want the Nexus value [internal.example.com]", got.NonProxyHosts)
+	}
+
+	withoutProxy := newObservedSettings(nil)
+	withoutProxy.NonProxyHosts = current.NonProxyHosts
+
+	if !IsHTTPSettingsUpToDate(&instancev1alpha1.HTTPClient{}, withoutProxy) {
+		t.Error("IsHTTPSettingsUpToDate() = false, want true when the spec leaves the non-proxy hosts unset")
+	}
+
+	emptied := GenerateHTTPSettingsUpdate(&instancev1alpha1.HTTPClientParameters{NonProxyHosts: []string{}}, current, HTTPProxyPasswords{})
+	if emptied.NonProxyHosts == nil || len(emptied.NonProxyHosts) != 0 {
+		t.Errorf("NonProxyHosts = %#v, want an empty list when the spec empties it", emptied.NonProxyHosts)
+	}
 
 	if got.Timeout != 20 || got.Retries != 2 {
 		t.Errorf("Timeout, Retries = %d, %d, want the Nexus values 20, 2", got.Timeout, got.Retries)

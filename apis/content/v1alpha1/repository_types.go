@@ -237,9 +237,11 @@ type RepositoryStorage struct {
 
 // RepositoryCleanup defines cleanup configuration for a repository.
 type RepositoryCleanup struct {
-	// PolicyNames is a list of cleanup policy names.
+	// PolicyNames is a list of cleanup policy names. Left unset, along with
+	// policyNameRefs and policyNameSelector, the cleanup policies are not
+	// managed and keep whatever Nexus holds; an empty list removes them all.
 	// +kubebuilder:validation:Optional
-	PolicyNames []string `json:"policyNames,omitempty"`
+	PolicyNames []string `json:"policyNames"`
 
 	// PolicyNameRefs resolve policyNames from CleanupPolicy managed resources
 	// in the Repository's namespace. Resolved names replace policyNames.
@@ -429,9 +431,12 @@ type HTTPClientAuthentication struct {
 
 // GroupConfig defines group configuration for group repositories.
 type GroupConfig struct {
-	// MemberNames is a list of member repository names.
+	// MemberNames is a list of member repository names. Nexus requires at
+	// least one member. Left unset, along with memberNameRefs and
+	// memberNameSelector, the members of an existing group are not managed
+	// and keep whatever Nexus holds.
 	// +kubebuilder:validation:Optional
-	MemberNames []string `json:"memberNames,omitempty"`
+	MemberNames []string `json:"memberNames"`
 
 	// MemberNameRefs resolve memberNames from Repository managed resources in
 	// the group Repository's namespace. Resolved names replace memberNames, in
@@ -532,8 +537,10 @@ type ContainerProxyConfig struct {
 	CacheForeignLayers *bool `json:"cacheForeignLayers,omitempty"`
 
 	// ForeignLayerUrlWhitelist is a list of regex patterns for allowed foreign layer URLs.
+	// Left unset, the patterns are not managed and keep whatever Nexus holds;
+	// an empty list removes them all.
 	// +kubebuilder:validation:Optional
-	ForeignLayerUrlWhitelist []string `json:"foreignLayerUrlWhitelist,omitempty"`
+	ForeignLayerUrlWhitelist []string `json:"foreignLayerUrlWhitelist"`
 
 	// EcrAuth authenticates a Docker proxy repository to AWS Elastic
 	// Container Registry. Nexus does not offer it on OCI proxy repositories.
@@ -643,9 +650,10 @@ type XetConfig struct {
 	XetCasURL *string `json:"xetCasUrl,omitempty"`
 
 	// XetTransferHostAllowList lists the hosts Nexus may download Xet
-	// content from. Nexus uses the remote's defaults when it is left unset.
+	// content from. Nexus uses the remote's defaults when it is left unset
+	// or empty: an empty list cannot be sent to Nexus.
 	// +kubebuilder:validation:Optional
-	XetTransferHostAllowList []string `json:"xetTransferHostAllowList,omitempty"`
+	XetTransferHostAllowList []string `json:"xetTransferHostAllowList"`
 }
 
 // ComponentConfig defines the component settings of a hosted repository.
@@ -781,6 +789,10 @@ type RepositoryObservation struct {
 
 	// MemberNames are the members of a group repository.
 	MemberNames []string `json:"memberNames,omitempty"`
+
+	// ForeignLayerUrlWhitelist are the patterns of the foreign layer URLs a
+	// Docker or OCI proxy repository allows.
+	ForeignLayerUrlWhitelist []string `json:"foreignLayerUrlWhitelist,omitempty"`
 
 	// RoutingRuleName is the routing rule assigned to the repository.
 	RoutingRuleName string `json:"routingRuleName,omitempty"`

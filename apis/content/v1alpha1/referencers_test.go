@@ -279,3 +279,63 @@ func TestRepositoryResolveReferencesWaitsForReady(t *testing.T) {
 		})
 	}
 }
+
+// TestRepositoryResolveReferencesKeepsOptional checks that an Optional
+// reference to a member that is not Ready yet stays in the spec rather than
+// being dropped, so that the member joins the group once it is Ready and its
+// resolve policy resolves it again.
+func TestRepositoryResolveReferencesKeepsOptional(t *testing.T) {
+	t.Parallel()
+
+	scheme := runtime.NewScheme()
+
+	err := SchemeBuilder.AddToScheme(scheme)
+	if err != nil {
+		t.Fatalf("AddToScheme() error = %v", err)
+	}
+
+	policy := &xpv2.Policy{
+		Resolution: ptr.To(xpv2.ResolutionPolicyOptional),
+		Resolve:    ptr.To(xpv2.ResolvePolicyAlways),
+	}
+
+	repository := &Repository{ObjectMeta: metav1.ObjectMeta{Name: "group", Namespace: "team"}}
+	repository.Spec.ForProvider.Group = &GroupConfig{MemberNameRefs: []xpv2.Reference{
+		{Name: "releases"},
+		{Name: "central", Policy: policy},
+	}}
+
+	creatingReader := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		named(&Repository{}, "team", "releases", "maven-releases"),
+		creating(named(&Repository{}, "team", "central", "maven-central")),
+	).Build()
+
+	err = repository.ResolveReferences(context.Background(), creatingReader)
+	if err != nil {
+		t.Fatalf("ResolveReferences() error = %v", err)
+	}
+
+	group := repository.Spec.ForProvider.Group
+
+	if !slices.Equal(group.MemberNames, []string{"maven-releases"}) {
+		t.Errorf("group.memberNames = %v, want [maven-releases]", group.MemberNames)
+	}
+
+	if len(group.MemberNameRefs) != 2 {
+		t.Fatalf("group.memberNameRefs = %v, want both references kept", group.MemberNameRefs)
+	}
+
+	readyReader := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		named(&Repository{}, "team", "releases", "maven-releases"),
+		named(&Repository{}, "team", "central", "maven-central"),
+	).Build()
+
+	err = repository.ResolveReferences(context.Background(), readyReader)
+	if err != nil {
+		t.Fatalf("ResolveReferences() once Ready error = %v", err)
+	}
+
+	if !slices.Equal(group.MemberNames, []string{"maven-releases", "maven-central"}) {
+		t.Errorf("group.memberNames once Ready = %v, want [maven-releases maven-central]", group.MemberNames)
+	}
+}

@@ -168,7 +168,8 @@ spec:
                   nonProxyHosts:
                     description: |-
                       NonProxyHosts are the hosts reached without a proxy. Nexus accepts
-                      wildcards such as *.example.com.
+                      wildcards such as *.example.com. Left unset, they are not managed and
+                      keep whatever Nexus holds; an empty list removes them all.
                     items:
                       pattern: ^\S+$
                       type: string

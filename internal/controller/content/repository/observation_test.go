@@ -149,3 +149,26 @@ func TestGenerateRepositoryObservationPrefersReportedURL(t *testing.T) {
 		t.Errorf("URL = %v, want the reported one", got.URL)
 	}
 }
+
+// TestGenerateRepositoryObservationContainerProxy checks that Docker and OCI
+// proxy repositories report their foreign layer URL whitelist, which an
+// update carries over when the spec leaves it unset.
+func TestGenerateRepositoryObservationContainerProxy(t *testing.T) {
+	t.Parallel()
+
+	docker := observationOf(t, map[string]any{
+		"name":        "docker-proxy",
+		"dockerProxy": map[string]any{"foreignLayerUrlWhitelist": []any{".*docker.*"}},
+	}, "")
+	if !slices.Equal(docker.ForeignLayerUrlWhitelist, []string{".*docker.*"}) {
+		t.Errorf("docker foreignLayerUrlWhitelist = %v, want [.*docker.*]", docker.ForeignLayerUrlWhitelist)
+	}
+
+	oci := observationOf(t, map[string]any{
+		"name":     "oci-proxy",
+		"ociProxy": map[string]any{"foreignLayerUrlWhitelist": []any{".*oci.*"}},
+	}, "")
+	if !slices.Equal(oci.ForeignLayerUrlWhitelist, []string{".*oci.*"}) {
+		t.Errorf("oci foreignLayerUrlWhitelist = %v, want [.*oci.*]", oci.ForeignLayerUrlWhitelist)
+	}
+}

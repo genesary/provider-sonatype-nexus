@@ -31,8 +31,11 @@ type PrivilegeParameters struct {
 	// For repository-admin: BROWSE, READ, EDIT, ADD, DELETE, ALL
 	// For repository-content-selector: BROWSE, READ, EDIT, ADD, DELETE, ALL
 	// For script: READ, BROWSE, RUN, EDIT, ADD, DELETE, ALL
+	// Nexus requires at least one action for every type but wildcard. Left
+	// unset, the actions of an existing privilege are not managed and keep
+	// whatever Nexus holds.
 	// +kubebuilder:validation:Optional
-	Actions []string `json:"actions,omitempty"`
+	Actions []string `json:"actions"`
 
 	// Domain for application type privilege.
 	// +kubebuilder:validation:Optional

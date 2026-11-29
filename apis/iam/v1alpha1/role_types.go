@@ -23,9 +23,11 @@ type RoleParameters struct {
 	// +kubebuilder:validation:Optional
 	Description *string `json:"description,omitempty"`
 
-	// Privileges assigned to this role.
+	// Privileges assigned to this role. Left unset, along with
+	// privilegeRefs and privilegeSelector, the privileges of the role are not
+	// managed and keep whatever Nexus holds; an empty list removes them all.
 	// +kubebuilder:validation:Optional
-	Privileges []string `json:"privileges,omitempty"`
+	Privileges []string `json:"privileges"`
 
 	// PrivilegeRefs resolve privileges from Privilege managed resources in
 	// the Role's namespace. Resolved names replace privileges.
@@ -37,9 +39,11 @@ type RoleParameters struct {
 	// +kubebuilder:validation:Optional
 	PrivilegeSelector *xpv2.Selector `json:"privilegeSelector,omitempty"`
 
-	// Roles are other roles contained by this role.
+	// Roles are other roles contained by this role. Left unset, along with
+	// roleRefs and roleSelector, the contained roles are not managed and keep
+	// whatever Nexus holds; an empty list removes them all.
 	// +kubebuilder:validation:Optional
-	Roles []string `json:"roles,omitempty"`
+	Roles []string `json:"roles"`
 
 	// RoleRefs resolve roles from Role managed resources in the Role's
 	// namespace. Resolved IDs replace roles.

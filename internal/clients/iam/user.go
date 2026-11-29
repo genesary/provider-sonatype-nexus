@@ -103,6 +103,10 @@ func GenerateUser(userRes *iamv1alpha1.User, password string) v395.ApiCreateUser
 }
 
 // GenerateUserUpdate converts a User CR to the Nexus API update request.
+//
+// Nexus replaces the roles of a user on update, clearing them when the
+// request leaves them out. Roles the spec leaves unset are not managed, so
+// they are copied from the observed user, which Observe records just before.
 func GenerateUserUpdate(userRes *iamv1alpha1.User) v395.ApiUser {
 	spec := userRes.Spec.ForProvider
 
@@ -113,7 +117,7 @@ func GenerateUserUpdate(userRes *iamv1alpha1.User) v395.ApiUser {
 		EmailAddress: *v395.NewNullableString(new(spec.EmailAddress)),
 		Status:       ptr.Deref(spec.Status, defaultUserStatus),
 		Source:       ptr.Deref(spec.Source, defaultUserSource),
-		Roles:        spec.Roles,
+		Roles:        helpers.SliceOr(spec.Roles, userRes.Status.AtProvider.Roles),
 	}
 }
 
@@ -162,7 +166,9 @@ func IsUserUpToDate(userRes *iamv1alpha1.User) bool {
 		return false
 	}
 
-	if !helpers.AreStringSlicesEqual(userRes.Spec.ForProvider.Roles, obs.Roles) {
+	// Roles the spec leaves unset are not managed.
+	roles := userRes.Spec.ForProvider.Roles
+	if roles != nil && !helpers.AreStringSlicesEqual(roles, obs.Roles) {
 		return false
 	}
 

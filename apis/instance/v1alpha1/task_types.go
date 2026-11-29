@@ -68,12 +68,14 @@ type TaskParameters struct {
 	Schedule TaskSchedule `json:"schedule"`
 
 	// Properties are the type-specific settings of the task, such as
-	// blobstoreName or repositoryName. They are the complete set: a property
-	// the spec leaves out is removed from the task. Nexus rejects unknown
-	// properties and requires the ones the type marks as required. A property
-	// set to an empty string is treated as unset.
+	// blobstoreName or repositoryName. When set, they are the complete set:
+	// a property the map leaves out is removed from the task, and an empty
+	// map removes them all. Left unset, the properties are not managed and
+	// keep whatever Nexus holds. Nexus rejects unknown properties and
+	// requires the ones the type marks as required. A property set to an
+	// empty string is treated as unset.
 	// +kubebuilder:validation:Optional
-	Properties map[string]string `json:"properties,omitempty"`
+	Properties map[string]string `json:"properties"`
 }
 
 // TaskSchedule defines when a task runs.

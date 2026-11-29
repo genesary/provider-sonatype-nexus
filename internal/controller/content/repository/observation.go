@@ -27,6 +27,7 @@ func generateRepositoryObservation(fields map[string]any, url string) repository
 		RemoteURL:                   stringField(objectField(fields, "proxy"), "remoteUrl"),
 		MemberNames:                 stringSliceField(objectField(fields, "group"), "memberNames"),
 		RoutingRuleName:             stringField(fields, "routingRuleName"),
+		ForeignLayerUrlWhitelist:    stringSliceField(containerProxyField(fields), "foreignLayerUrlWhitelist"),
 	}
 
 	reported := stringField(fields, "url")
@@ -39,6 +40,16 @@ func generateRepositoryObservation(fields map[string]any, url string) repository
 	}
 
 	return observation
+}
+
+// containerProxyField returns the proxy block of a Docker or an OCI proxy
+// repository, or nil for any other repository.
+func containerProxyField(fields map[string]any) map[string]any {
+	if docker := objectField(fields, "dockerProxy"); docker != nil {
+		return docker
+	}
+
+	return objectField(fields, "ociProxy")
 }
 
 // objectField returns the nested object at field, or nil when the field is

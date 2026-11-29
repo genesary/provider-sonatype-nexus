@@ -98,6 +98,29 @@ func IsComparablePtrEqualComparablePtr[T comparable](ptr1, ptr2 *T) bool {
 	return cmp.Equal(*ptr1, *ptr2)
 }
 
+// SliceOr returns value, or fallback when value is nil.
+//
+// A list the spec leaves unset is not managed, unlike an empty one, which asks
+// for no entries at all. When Nexus replaces the whole object on update,
+// clearing whatever the request leaves out, the request carries the list
+// Nexus holds, passed as fallback, in place of an unset one.
+func SliceOr[T any](value, fallback []T) []T {
+	if value == nil {
+		return fallback
+	}
+
+	return value
+}
+
+// MapOr returns value, or fallback when value is nil. It is [SliceOr] for maps.
+func MapOr[K comparable, V any](value, fallback map[K]V) map[K]V {
+	if value == nil {
+		return fallback
+	}
+
+	return value
+}
+
 // AreStringSlicesEqual compares two slices of strings for equality, ignoring
 // the order of elements.
 // It returns true if both slices contain the same strings, regardless of their

@@ -11,6 +11,7 @@ import (
 
 	instancev1alpha1 "github.com/genesary/provider-sonatype-nexus/apis/instance/v1alpha1"
 	"github.com/genesary/provider-sonatype-nexus/internal/clients/nexus"
+	"github.com/genesary/provider-sonatype-nexus/internal/helpers"
 )
 
 // Capability is the Nexus representation of a capability.
@@ -168,10 +169,14 @@ func GenerateCapabilityCreate(params *instancev1alpha1.CapabilityParameters) Cap
 }
 
 // GenerateCapabilityUpdate builds a capability update request from the CR's
-// spec and the server-assigned ID.
-func GenerateCapabilityUpdate(params *instancev1alpha1.CapabilityParameters, id string) Capability {
+// spec and the server-assigned ID. Nexus replaces the properties on update,
+// and fails on an update without any. Properties the spec leaves unset are
+// not managed, so they are copied from currentProperties, the ones Nexus
+// holds.
+func GenerateCapabilityUpdate(params *instancev1alpha1.CapabilityParameters, id string, currentProperties map[string]string) Capability {
 	update := GenerateCapabilityCreate(params)
 	update.Id = new(id)
+	update.Properties = new(cloneProperties(helpers.MapOr(params.Properties, currentProperties)))
 
 	return update
 }
@@ -193,9 +198,10 @@ func IsCapabilityUpToDate(cr *instancev1alpha1.Capability, observed *Capability)
 		return false
 	}
 
+	// Properties the spec leaves unset are not managed.
 	desired := params.Properties
 	if desired == nil {
-		desired = map[string]string{}
+		return true
 	}
 
 	actual := observed.GetProperties()

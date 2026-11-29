@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"slices"
 	"testing"
 
 	v395 "github.com/sonatype-nexus-community/nexus-repo-api-client-go/v395"
@@ -98,7 +99,7 @@ func TestGenerateSSRFProtectionUpdate(t *testing.T) {
 	got := GenerateSSRFProtectionUpdate(&instancev1alpha1.SSRFProtectionParameters{
 		AllowedIPs:     []string{"10.0.0.50"},
 		AllowedDomains: []string{"registry.local"},
-	})
+	}, nil)
 
 	if !got.Enabled {
 		t.Error("Enabled = false, want true when the spec leaves it unset")
@@ -131,5 +132,41 @@ func TestIsDefaultSSRFProtection(t *testing.T) {
 		if IsDefaultSSRFProtection(&observed) {
 			t.Errorf("IsDefaultSSRFProtection(%s) = true, want false", name)
 		}
+	}
+}
+
+// TestSSRFProtectionUnsetExceptionsAreNotManaged verifies that exceptions the
+// spec leaves unset are neither compared nor cleared: Nexus replaces them on
+// update, so the update carries the observed ones. Empty lists are managed.
+func TestSSRFProtectionUnsetExceptionsAreNotManaged(t *testing.T) {
+	t.Parallel()
+
+	observed := v395.SsrfProtectionConfigurationXO{
+		Enabled:        true,
+		AllowedIPs:     []string{"10.0.0.50"},
+		AllowedDomains: []string{"registry.local"},
+	}
+
+	cr := &instancev1alpha1.SSRFProtection{}
+	if !IsSSRFProtectionUpToDate(cr, &observed) {
+		t.Error("IsSSRFProtectionUpToDate() = false, want true when the spec leaves the exceptions unset")
+	}
+
+	current := GenerateSSRFProtectionObservation(&observed)
+
+	got := GenerateSSRFProtectionUpdate(&cr.Spec.ForProvider, &current)
+	if !slices.Equal(got.AllowedIPs, observed.AllowedIPs) || !slices.Equal(got.AllowedDomains, observed.AllowedDomains) {
+		t.Errorf("GenerateSSRFProtectionUpdate() = %+v, want the observed exceptions kept", got)
+	}
+
+	cr.Spec.ForProvider.AllowedIPs = []string{}
+
+	if IsSSRFProtectionUpToDate(cr, &observed) {
+		t.Error("IsSSRFProtectionUpToDate() = true, want false when the spec empties the allowed IPs")
+	}
+
+	got = GenerateSSRFProtectionUpdate(&cr.Spec.ForProvider, &current)
+	if got.AllowedIPs == nil || len(got.AllowedIPs) != 0 || !slices.Equal(got.AllowedDomains, observed.AllowedDomains) {
+		t.Errorf("GenerateSSRFProtectionUpdate() = %+v, want no allowed IPs and the observed domains", got)
 	}
 }

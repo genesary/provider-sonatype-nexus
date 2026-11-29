@@ -68,17 +68,21 @@ func (c *privilegeClient) Get(ctx context.Context, name string) (*Privilege, err
 
 // Create creates a new privilege from the CR spec.
 func (c *privilegeClient) Create(ctx context.Context, privCR *iamv1alpha1.Privilege) error {
+	// Unset actions are sent as [] rather than null, so that Nexus answers
+	// with its validation error rather than failing on a null list.
+	actions := helpers.SliceOr(privCR.Spec.ForProvider.Actions, []string{})
+
 	switch privCR.Spec.ForProvider.Type {
 	case privilegeTypeApplication:
-		return nexus.APIError(c.api.CreateApplicationPrivilege(ctx).ApiPrivilegeApplicationRequest(buildApplicationPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.CreateApplicationPrivilege(ctx).ApiPrivilegeApplicationRequest(buildApplicationPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoView:
-		return nexus.APIError(c.api.CreateRepositoryViewPrivilege(ctx).ApiPrivilegeRepositoryViewRequest(buildRepoViewPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.CreateRepositoryViewPrivilege(ctx).ApiPrivilegeRepositoryViewRequest(buildRepoViewPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoAdmin:
-		return nexus.APIError(c.api.CreateRepositoryAdminPrivilege(ctx).ApiPrivilegeRepositoryAdminRequest(buildRepoAdminPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.CreateRepositoryAdminPrivilege(ctx).ApiPrivilegeRepositoryAdminRequest(buildRepoAdminPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoContentSelector:
-		return nexus.APIError(c.api.CreateRepositoryContentSelectorPrivilege(ctx).ApiPrivilegeRepositoryContentSelectorRequest(buildRepoContentSelectorPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.CreateRepositoryContentSelectorPrivilege(ctx).ApiPrivilegeRepositoryContentSelectorRequest(buildRepoContentSelectorPrivilege(privCR, actions)).Execute())
 	case privilegeTypeScript:
-		return nexus.APIError(c.api.CreateScriptPrivilege(ctx).ApiPrivilegeScriptRequest(buildScriptPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.CreateScriptPrivilege(ctx).ApiPrivilegeScriptRequest(buildScriptPrivilege(privCR, actions)).Execute())
 	case privilegeTypeWildcard:
 		return nexus.APIError(c.api.CreateWildcardPrivilege(ctx).ApiPrivilegeWildcardRequest(buildWildcardPrivilege(privCR)).Execute())
 	default:
@@ -88,17 +92,23 @@ func (c *privilegeClient) Create(ctx context.Context, privCR *iamv1alpha1.Privil
 
 // Update updates the named privilege from the CR spec.
 func (c *privilegeClient) Update(ctx context.Context, name string, privCR *iamv1alpha1.Privilege) error {
+	// Nexus replaces the actions of a privilege on update, and rejects an
+	// update without any. Actions the spec leaves unset are not managed, so
+	// they are copied from the observed privilege, which Observe records just
+	// before.
+	actions := helpers.SliceOr(privCR.Spec.ForProvider.Actions, privCR.Status.AtProvider.Actions)
+
 	switch privCR.Spec.ForProvider.Type {
 	case privilegeTypeApplication:
-		return nexus.APIError(c.api.UpdateApplicationPrivilege(ctx, name).ApiPrivilegeApplicationRequest(buildApplicationPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.UpdateApplicationPrivilege(ctx, name).ApiPrivilegeApplicationRequest(buildApplicationPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoView:
-		return nexus.APIError(c.api.UpdateRepositoryViewPrivilege(ctx, name).ApiPrivilegeRepositoryViewRequest(buildRepoViewPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.UpdateRepositoryViewPrivilege(ctx, name).ApiPrivilegeRepositoryViewRequest(buildRepoViewPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoAdmin:
-		return nexus.APIError(c.api.UpdateRepositoryAdminPrivilege(ctx, name).ApiPrivilegeRepositoryAdminRequest(buildRepoAdminPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.UpdateRepositoryAdminPrivilege(ctx, name).ApiPrivilegeRepositoryAdminRequest(buildRepoAdminPrivilege(privCR, actions)).Execute())
 	case privilegeTypeRepoContentSelector:
-		return nexus.APIError(c.api.UpdateRepositoryContentSelectorPrivilege(ctx, name).ApiPrivilegeRepositoryContentSelectorRequest(buildRepoContentSelectorPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.UpdateRepositoryContentSelectorPrivilege(ctx, name).ApiPrivilegeRepositoryContentSelectorRequest(buildRepoContentSelectorPrivilege(privCR, actions)).Execute())
 	case privilegeTypeScript:
-		return nexus.APIError(c.api.UpdateScriptPrivilege(ctx, name).ApiPrivilegeScriptRequest(buildScriptPrivilege(privCR)).Execute())
+		return nexus.APIError(c.api.UpdateScriptPrivilege(ctx, name).ApiPrivilegeScriptRequest(buildScriptPrivilege(privCR, actions)).Execute())
 	case privilegeTypeWildcard:
 		return nexus.APIError(c.api.UpdateWildcardPrivilege(ctx, name).ApiPrivilegeWildcardRequest(buildWildcardPrivilege(privCR)).Execute())
 	default:
@@ -156,7 +166,8 @@ func IsPrivilegeUpToDate(privCR *iamv1alpha1.Privilege) bool {
 		return false
 	}
 
-	if !helpers.AreStringSlicesEqual(spec.Actions, obs.Actions) {
+	// Actions the spec leaves unset are not managed.
+	if spec.Actions != nil && !helpers.AreStringSlicesEqual(spec.Actions, obs.Actions) {
 		return false
 	}
 
@@ -196,38 +207,38 @@ func areRepoPrivilegeFieldsUpToDate(spec *iamv1alpha1.PrivilegeParameters, obs *
 // sets none, which is how Nexus is told to drop it.
 
 // buildApplicationPrivilege builds an application privilege from the CR spec.
-func buildApplicationPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeApplicationRequest {
+func buildApplicationPrivilege(privCR *iamv1alpha1.Privilege, actions []string) v395.ApiPrivilegeApplicationRequest {
 	spec := privCR.Spec.ForProvider
 
 	return v395.ApiPrivilegeApplicationRequest{
 		Name:        spec.Name,
 		Description: new(ptr.Deref(spec.Description, "")),
-		Actions:     nonNilStrings(spec.Actions),
+		Actions:     actions,
 		Domain:      ptr.Deref(spec.Domain, ""),
 	}
 }
 
 // buildRepoViewPrivilege builds a repository-view privilege from the CR spec.
-func buildRepoViewPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeRepositoryViewRequest {
+func buildRepoViewPrivilege(privCR *iamv1alpha1.Privilege, actions []string) v395.ApiPrivilegeRepositoryViewRequest {
 	spec := privCR.Spec.ForProvider
 
 	return v395.ApiPrivilegeRepositoryViewRequest{
 		Name:        spec.Name,
 		Description: new(ptr.Deref(spec.Description, "")),
-		Actions:     nonNilStrings(spec.Actions),
+		Actions:     actions,
 		Format:      ptr.Deref(spec.Format, ""),
 		Repository:  ptr.Deref(spec.Repository, ""),
 	}
 }
 
 // buildRepoAdminPrivilege builds a repository-admin privilege from the CR spec.
-func buildRepoAdminPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeRepositoryAdminRequest {
+func buildRepoAdminPrivilege(privCR *iamv1alpha1.Privilege, actions []string) v395.ApiPrivilegeRepositoryAdminRequest {
 	spec := privCR.Spec.ForProvider
 
 	return v395.ApiPrivilegeRepositoryAdminRequest{
 		Name:        spec.Name,
 		Description: new(ptr.Deref(spec.Description, "")),
-		Actions:     nonNilStrings(spec.Actions),
+		Actions:     actions,
 		Format:      ptr.Deref(spec.Format, ""),
 		Repository:  ptr.Deref(spec.Repository, ""),
 	}
@@ -235,13 +246,13 @@ func buildRepoAdminPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeRep
 
 // buildRepoContentSelectorPrivilege builds a repository-content-selector
 // privilege from the CR spec.
-func buildRepoContentSelectorPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeRepositoryContentSelectorRequest {
+func buildRepoContentSelectorPrivilege(privCR *iamv1alpha1.Privilege, actions []string) v395.ApiPrivilegeRepositoryContentSelectorRequest {
 	spec := privCR.Spec.ForProvider
 
 	return v395.ApiPrivilegeRepositoryContentSelectorRequest{
 		Name:            spec.Name,
 		Description:     new(ptr.Deref(spec.Description, "")),
-		Actions:         nonNilStrings(spec.Actions),
+		Actions:         actions,
 		Format:          ptr.Deref(spec.Format, ""),
 		Repository:      ptr.Deref(spec.Repository, ""),
 		ContentSelector: ptr.Deref(spec.ContentSelector, ""),
@@ -249,13 +260,13 @@ func buildRepoContentSelectorPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPr
 }
 
 // buildScriptPrivilege builds a script privilege from the CR spec.
-func buildScriptPrivilege(privCR *iamv1alpha1.Privilege) v395.ApiPrivilegeScriptRequest {
+func buildScriptPrivilege(privCR *iamv1alpha1.Privilege, actions []string) v395.ApiPrivilegeScriptRequest {
 	spec := privCR.Spec.ForProvider
 
 	return v395.ApiPrivilegeScriptRequest{
 		Name:        spec.Name,
 		Description: new(ptr.Deref(spec.Description, "")),
-		Actions:     nonNilStrings(spec.Actions),
+		Actions:     actions,
 		ScriptName:  ptr.Deref(spec.ScriptName, ""),
 	}
 }

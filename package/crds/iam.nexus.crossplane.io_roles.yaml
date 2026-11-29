@@ -153,7 +153,10 @@ spec:
                         type: object
                     type: object
                   privileges:
-                    description: Privileges assigned to this role.
+                    description: |-
+                      Privileges assigned to this role. Left unset, along with
+                      privilegeRefs and privilegeSelector, the privileges of the role are not
+                      managed and keep whatever Nexus holds; an empty list removes them all.
                     items:
                       type: string
                     type: array
@@ -239,7 +242,10 @@ spec:
                         type: object
                     type: object
                   roles:
-                    description: Roles are other roles contained by this role.
+                    description: |-
+                      Roles are other roles contained by this role. Left unset, along with
+                      roleRefs and roleSelector, the contained roles are not managed and keep
+                      whatever Nexus holds; an empty list removes them all.
                     items:
                       type: string
                     type: array

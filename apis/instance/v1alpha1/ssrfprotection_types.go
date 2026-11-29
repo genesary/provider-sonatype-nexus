@@ -20,18 +20,22 @@ type SSRFProtectionParameters struct {
 	Enabled *bool `json:"enabled,omitempty"`
 
 	// AllowedIPs are the IP addresses allowed to bypass SSRF protection.
-	// Nexus compares them as a set, so their order does not matter.
+	// Nexus compares them as a set, so their order does not matter. Left
+	// unset, they are not managed and keep whatever Nexus holds; an empty
+	// list removes them all.
 	// +kubebuilder:validation:Optional
 	// +listType=set
 	// +kubebuilder:validation:items:Pattern=`^\S+$`
-	AllowedIPs []string `json:"allowedIPs,omitempty"`
+	AllowedIPs []string `json:"allowedIPs"`
 
 	// AllowedDomains are the domain names allowed to bypass SSRF protection.
-	// Nexus compares them as a set, so their order does not matter.
+	// Nexus compares them as a set, so their order does not matter. Left
+	// unset, they are not managed and keep whatever Nexus holds; an empty
+	// list removes them all.
 	// +kubebuilder:validation:Optional
 	// +listType=set
 	// +kubebuilder:validation:items:Pattern=`^\S+$`
-	AllowedDomains []string `json:"allowedDomains,omitempty"`
+	AllowedDomains []string `json:"allowedDomains"`
 }
 
 // SSRFProtectionObservation is the observed SSRF protection state.
