@@ -1185,7 +1185,8 @@ spec:
                       xetTransferHostAllowList:
                         description: |-
                           XetTransferHostAllowList lists the hosts Nexus may download Xet
-                          content from. Nexus uses the remote's defaults when it is left unset.
+                          content from. Nexus uses the remote's defaults when it is left unset
+                          or empty: an empty list cannot be sent to Nexus.
                         items:
                           type: string
                         type: array

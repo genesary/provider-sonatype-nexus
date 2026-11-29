@@ -46,7 +46,9 @@ func readyExternalName(self string) reference.ExtractValueFn {
 // external name once they are Ready. A managed resource named self is left
 // out, so that a selector matching the referencing resource does not make it
 // contain itself; pass an empty self when the target is of another kind.
-// Targets an Optional policy skipped because they are not Ready are left out.
+// A target an Optional policy skipped because it is not Ready is left out of
+// values but kept in refs, so that the reference stays in the spec and joins
+// values once it is Ready and resolved again, as its resolve policy allows.
 //
 // A field that none of values, refs and selector sets is left unset rather
 // than resolved to an empty list: an unset field is not managed, while an
@@ -82,8 +84,9 @@ func Names(
 }
 
 // withoutUnresolved returns values and refs, which the resolver pairs up by
-// index, without the entries that resolved to the referencing resource itself
-// or to nothing.
+// index, without the entries that resolved to the referencing resource
+// itself, and values without the entries that resolved to nothing: their refs
+// are kept so that a target that is not Ready yet is not forgotten.
 func withoutUnresolved(values []string, refs []xpv2.Reference) ([]string, []xpv2.Reference) {
 	if len(values) != len(refs) {
 		return values, refs
@@ -93,12 +96,15 @@ func withoutUnresolved(values []string, refs []xpv2.Reference) ([]string, []xpv2
 	keptRefs := make([]xpv2.Reference, 0, len(refs))
 
 	for idx, value := range values {
-		if value == "" || value == selfValue {
+		if value == selfValue {
 			continue
 		}
 
-		keptValues = append(keptValues, value)
 		keptRefs = append(keptRefs, refs[idx])
+
+		if value != "" {
+			keptValues = append(keptValues, value)
+		}
 	}
 
 	return keptValues, keptRefs

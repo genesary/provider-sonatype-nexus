@@ -125,8 +125,8 @@ func generateProxySettings(proxy *instancev1alpha1.HTTPClientProxy, password str
 // IsHTTPSettingsUpToDate returns true when the Nexus HTTP client settings
 // match the CR spec. The user agent suffix, timeout, retries and non-proxy
 // hosts are only compared when the spec sets them, and proxy passwords never
-// are: Nexus does
-// not report them, so the controller tracks them by fingerprint instead.
+// are: Nexus does not report them, so the controller tracks them by
+// fingerprint instead.
 func IsHTTPSettingsUpToDate(cr *instancev1alpha1.HTTPClient, observed *v395.HttpSettingsXo) bool {
 	params := cr.Spec.ForProvider
 

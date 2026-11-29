@@ -650,9 +650,10 @@ type XetConfig struct {
 	XetCasURL *string `json:"xetCasUrl,omitempty"`
 
 	// XetTransferHostAllowList lists the hosts Nexus may download Xet
-	// content from. Nexus uses the remote's defaults when it is left unset.
+	// content from. Nexus uses the remote's defaults when it is left unset
+	// or empty: an empty list cannot be sent to Nexus.
 	// +kubebuilder:validation:Optional
-	XetTransferHostAllowList []string `json:"xetTransferHostAllowList,omitempty"`
+	XetTransferHostAllowList []string `json:"xetTransferHostAllowList"`
 }
 
 // ComponentConfig defines the component settings of a hosted repository.

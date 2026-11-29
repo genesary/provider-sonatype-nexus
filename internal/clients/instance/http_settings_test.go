@@ -218,8 +218,7 @@ func TestIsHTTPSettingsUpToDate(t *testing.T) {
 
 // TestGenerateHTTPSettingsUpdate_CarriesUnsetScalars verifies that the user
 // agent, timeout, retries and non-proxy hosts the spec leaves unset keep their
-// Nexus values,
-// since the update replaces every setting.
+// Nexus values, since the update replaces every setting.
 func TestGenerateHTTPSettingsUpdate_CarriesUnsetScalars(t *testing.T) {
 	t.Parallel()
 
