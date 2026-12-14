@@ -166,9 +166,9 @@ func IsUserUpToDate(userRes *iamv1alpha1.User) bool {
 		return false
 	}
 
-	// Roles the spec leaves unset are not managed.
+	// Roles are compared as a set. Those the spec leaves unset are not managed.
 	roles := userRes.Spec.ForProvider.Roles
-	if roles != nil && !helpers.AreStringSlicesEqual(roles, obs.Roles) {
+	if roles != nil && !helpers.AreSlicesEqualDeDuped(roles, obs.Roles) {
 		return false
 	}
 
