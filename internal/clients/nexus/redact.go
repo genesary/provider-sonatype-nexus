@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,9 @@ import (
 
 // redactedURL replaces a request URL that cannot be parsed for redaction.
 const redactedURL = "<redacted>"
+
+// quotedText matches a string formatted with %q and the space before it.
+var quotedText = regexp.MustCompile(` ?"(?:[^"\\]|\\.)*"`)
 
 // redactedError overrides the message of an error whose wrappers captured
 // the unredacted URL, while keeping the original chain for [errors.Is] and
@@ -54,6 +58,11 @@ func RedactURLError(err error) error {
 	// sharing it, including err itself, finds the redacted URL.
 	urlErr.URL = redacted
 
+	var parseMsg string
+	if redacted == redactedURL {
+		parseMsg = redactParseError(urlErr)
+	}
+
 	// Wrappers such as errors.Wrap compute their message eagerly, so it may
 	// still hold the original URL even though the url.Error is redacted.
 	// url.Error formats its URL with %q, so replace the quoted form first in
@@ -63,11 +72,35 @@ func RedactURLError(err error) error {
 	redactedMsg := strings.ReplaceAll(msg, strconv.Quote(originalURL), strconv.Quote(redacted))
 	redactedMsg = strings.ReplaceAll(redactedMsg, originalURL, redacted)
 
+	if parseMsg != "" {
+		redactedMsg = strings.ReplaceAll(redactedMsg, parseMsg, urlErr.Err.Error())
+	}
+
 	if redactedMsg != msg {
 		return &redactedError{msg: redactedMsg, err: err}
 	}
 
 	return err
+}
+
+// redactParseError replaces urlErr.Err in place with an error whose message
+// is the original without its quoted strings. It returns the original
+// message, or "" when it holds no quoted string and urlErr is unchanged.
+func redactParseError(urlErr *url.Error) string {
+	if urlErr.Err == nil {
+		return ""
+	}
+
+	msg := urlErr.Err.Error()
+
+	stripped := quotedText.ReplaceAllString(msg, "")
+	if stripped == msg {
+		return ""
+	}
+
+	urlErr.Err = errors.New(stripped)
+
+	return msg
 }
 
 // ParseURL is [url.Parse] with any error passed through RedactURLError. Code
