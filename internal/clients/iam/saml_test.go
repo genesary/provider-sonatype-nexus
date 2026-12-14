@@ -29,17 +29,19 @@ func TestParseIdPMetadata(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		"Metadata":            {data: testMetadata, want: testMetadata},
-		"DefaultNamespace":    {data: defaultNamespace, want: defaultNamespace},
-		"DeclaredLatin1":      {data: latin1, want: latin1},
-		"ByteOrderMark":       {data: "\xef\xbb\xbf" + testMetadata, want: testMetadata},
-		"SurroundingSpace":    {data: "\n  " + testMetadata + "\r\n", want: testMetadata},
-		"Empty":               {data: "", wantErr: true},
-		"NotXML":              {data: "-----BEGIN PRIVATE KEY-----", wantErr: true},
-		"LoginPage":           {data: "<!DOCTYPE html><html><body>Log in</body></html>", wantErr: true},
-		"OtherXML":            {data: `<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol"/>`, wantErr: true},
-		"UTF16":               {data: "<\x00E\x00\xff\xfe", wantErr: true},
-		"UndeclaredNamespace": {data: "<EntityDescriptor/>", wantErr: true},
+		"Metadata":               {data: testMetadata, want: testMetadata},
+		"DefaultNamespace":       {data: defaultNamespace, want: defaultNamespace},
+		"DeclaredLatin1":         {data: latin1, want: latin1},
+		"ByteOrderMark":          {data: "\xef\xbb\xbf" + testMetadata, want: testMetadata},
+		"SurroundingSpace":       {data: "\n  " + testMetadata + "\r\n", want: testMetadata},
+		"RepeatedByteOrderMark":  {data: "\xef\xbb\xbf\xef\xbb\xbf" + testMetadata, want: testMetadata},
+		"SpaceThenByteOrderMark": {data: " \xef\xbb\xbf" + testMetadata + "\xef\xbb\xbf\n", want: testMetadata},
+		"Empty":                  {data: "", wantErr: true},
+		"NotXML":                 {data: "-----BEGIN PRIVATE KEY-----", wantErr: true},
+		"LoginPage":              {data: "<!DOCTYPE html><html><body>Log in</body></html>", wantErr: true},
+		"OtherXML":               {data: `<Response xmlns="urn:oasis:names:tc:SAML:2.0:protocol"/>`, wantErr: true},
+		"UTF16":                  {data: "<\x00E\x00\xff\xfe", wantErr: true},
+		"UndeclaredNamespace":    {data: "<EntityDescriptor/>", wantErr: true},
 	}
 
 	for name, tc := range tests {
