@@ -146,6 +146,21 @@ func (in *BlobStoreObservation) DeepCopyInto(out *BlobStoreObservation) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.Endpoint != nil {
+		in, out := &in.Endpoint, &out.Endpoint
+		*out = new(string)
+		**out = **in
+	}
+	if in.ForcePathStyle != nil {
+		in, out := &in.ForcePathStyle, &out.ForcePathStyle
+		*out = new(bool)
+		**out = **in
+	}
+	if in.AssumeRole != nil {
+		in, out := &in.AssumeRole, &out.AssumeRole
+		*out = new(string)
+		**out = **in
+	}
 	if in.BucketExpirationDays != nil {
 		in, out := &in.BucketExpirationDays, &out.BucketExpirationDays
 		*out = new(int32)
