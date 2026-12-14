@@ -668,11 +668,8 @@ func isS3BucketConfigUpToDate(blobStoreCR *instancev1alpha1.BlobStore) bool {
 }
 
 // matchesOptionalString reports whether an observed value satisfies a spec
-// field that carries intent only when it is set.
+// field that carries intent only when it is set. A nil observed value stands
+// for the empty string, which the observation omits.
 func matchesOptionalString(desired, observed *string) bool {
-	if desired == nil {
-		return true
-	}
-
-	return observed != nil && *observed == *desired
+	return desired == nil || *desired == ptr.Deref(observed, "")
 }
