@@ -17,11 +17,32 @@ import (
 // takes.
 const maxBytes = 1<<20 - 64<<10
 
+// schemeHTTPS is the URL scheme of HTTP over TLS.
+const schemeHTTPS = "https"
+
+// maxEndpointRedirects is the number of redirects a fetch follows.
+const maxEndpointRedirects = 10
+
 // endpointClient fetches documents from their endpoint. It bounds each fetch
-// with a timeout and follows redirects like the default client.
+// with a timeout and follows redirects with checkEndpointRedirect.
 var endpointClient = &http.Client{
-	Transport: nexus.Transport(false),
-	Timeout:   nexus.RequestTimeout,
+	Transport:     nexus.Transport(false),
+	Timeout:       nexus.RequestTimeout,
+	CheckRedirect: checkEndpointRedirect,
+}
+
+// checkEndpointRedirect refuses the maxEndpointRedirects-th redirect, and any
+// redirect of a fetch that started over https to another scheme.
+func checkEndpointRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxEndpointRedirects {
+		return errors.Errorf("stopped after %d redirects", maxEndpointRedirects)
+	}
+
+	if via[0].URL.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
+		return errors.Errorf("refusing to follow a redirect from https to %s", req.URL.Scheme)
+	}
+
+	return nil
 }
 
 // fetch performs the HTTP GET for the document at url. namespace is the one

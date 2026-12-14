@@ -424,6 +424,51 @@ func TestFetch_RedirectFollowed(t *testing.T) {
 	}
 }
 
+// TestCheckEndpointRedirect checks that a redirect from https to another
+// scheme, or beyond the redirect limit, is refused.
+func TestCheckEndpointRedirect(t *testing.T) {
+	t.Parallel()
+
+	request := func(rawURL string) *http.Request {
+		req, err := nexus.NewRequest(context.Background(), http.MethodGet, rawURL, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return req
+	}
+
+	tooMany := make([]*http.Request, maxEndpointRedirects)
+	for i := range tooMany {
+		tooMany[i] = request("https://docs.example/")
+	}
+
+	tests := map[string]struct {
+		via     []*http.Request
+		target  string
+		wantErr bool
+	}{
+		"HTTPSToHTTPS":          {via: []*http.Request{request("https://docs.example/")}, target: "https://cdn.example/", wantErr: false},
+		"HTTPToHTTP":            {via: []*http.Request{request("http://docs.example/")}, target: "http://docs.example/v2", wantErr: false},
+		"HTTPToHTTPS":           {via: []*http.Request{request("http://docs.example/")}, target: "https://docs.example/", wantErr: false},
+		"HTTPSToHTTP":           {via: []*http.Request{request("https://docs.example/")}, target: "http://docs.example/", wantErr: true},
+		"HTTPSToHTTPSToHTTP":    {via: []*http.Request{request("https://docs.example/"), request("https://cdn.example/")}, target: "http://cdn.example/", wantErr: true},
+		"TooManyRedirects":      {via: tooMany, target: "https://docs.example/", wantErr: true},
+		"BelowTheRedirectLimit": {via: tooMany[1:], target: "https://docs.example/", wantErr: false},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := checkEndpointRedirect(request(tc.target), tc.via)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("checkEndpointRedirect() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // TestEndpointClientTimeout checks that the endpoint client bounds every
 // request.
 func TestEndpointClientTimeout(t *testing.T) {
