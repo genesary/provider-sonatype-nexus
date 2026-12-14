@@ -157,6 +157,54 @@ func TestRoleResolveReferences(t *testing.T) {
 	}
 }
 
+// TestRoleSelectorKeepsEveryTargetNotReady checks that an Optional selector
+// keeps a reference to each target that is not Ready yet, and that a Required
+// one fails on them.
+func TestRoleSelectorKeepsEveryTargetNotReady(t *testing.T) {
+	t.Parallel()
+
+	pending := map[string]string{"team": "pending"}
+
+	reader := newReader(t,
+		creating(named(&Role{}, "team", "first", "team-first", pending)),
+		creating(named(&Role{}, "team", "second", "team-second", pending)),
+		named(&Role{}, "team", "ready", "team-ready", pending),
+	)
+
+	optional := xpv2.ResolutionPolicyOptional
+
+	role := &Role{ObjectMeta: metav1.ObjectMeta{Name: "role", Namespace: "team"}}
+	role.Spec.ForProvider.RoleSelector = &xpv2.Selector{MatchLabels: pending, Policy: &xpv2.Policy{Resolution: &optional}}
+
+	err := role.ResolveReferences(context.Background(), reader)
+	if err != nil {
+		t.Fatalf("ResolveReferences() error = %v", err)
+	}
+
+	if !slices.Equal(role.Spec.ForProvider.Roles, []string{"team-ready"}) {
+		t.Errorf("roles = %v, want [team-ready]", role.Spec.ForProvider.Roles)
+	}
+
+	refs := make([]string, 0, len(role.Spec.ForProvider.RoleRefs))
+	for _, ref := range role.Spec.ForProvider.RoleRefs {
+		refs = append(refs, ref.Name)
+	}
+
+	slices.Sort(refs)
+
+	if !slices.Equal(refs, []string{"first", "ready", "second"}) {
+		t.Errorf("roleRefs = %v, want [first ready second]", refs)
+	}
+
+	required := &Role{ObjectMeta: metav1.ObjectMeta{Name: "role", Namespace: "team"}}
+	required.Spec.ForProvider.RoleSelector = &xpv2.Selector{MatchLabels: pending}
+
+	err = required.ResolveReferences(context.Background(), reader)
+	if err == nil || !strings.Contains(err.Error(), "may not yet be ready") {
+		t.Errorf("ResolveReferences() error = %v, want the target not ready error", err)
+	}
+}
+
 // TestRoleResolveReferencesKeepsUnsetLists checks that privileges and roles
 // set by none of their values, references and selector stay unset rather than
 // resolving to empty lists, which would ask Nexus to remove them all, while

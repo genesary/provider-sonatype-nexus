@@ -4,6 +4,7 @@ package resolve
 
 import (
 	"context"
+	"strings"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reference"
@@ -17,6 +18,14 @@ import (
 // reference designates it. It is never a Nexus name, so it cannot collide with
 // a target's, and it is dropped from the resolved values.
 const selfValue = "\x00self"
+
+// unreadyPrefix starts what a target that is not Ready extracts to in Names,
+// followed by the target's name. It is never a Nexus name.
+const unreadyPrefix = "\x00unready/"
+
+// errNotReady is the error of a required reference to a target that is not
+// Ready, as crossplane-runtime reports it.
+const errNotReady = "referenced field was empty (referenced resource may not yet be ready)"
 
 // readyExternalName extracts the external name of a target managed resource
 // once it is Ready, meaning its controller has observed it in Nexus, and
@@ -38,6 +47,21 @@ func readyExternalName(self string) reference.ExtractValueFn {
 		}
 
 		return meta.GetExternalName(target)
+	}
+}
+
+// readyExternalNames is readyExternalName, except that a target other than
+// self that is not Ready extracts to unreadyPrefix followed by its name, so
+// that no two such targets extract to the same value.
+func readyExternalNames(self string) reference.ExtractValueFn {
+	extract := readyExternalName(self)
+
+	return func(target resource.Managed) string {
+		if (self == "" || target.GetName() != self) && target.GetCondition(xpv2.TypeReady).Status != corev1.ConditionTrue {
+			return unreadyPrefix + target.GetName()
+		}
+
+		return extract(target)
 	}
 }
 
@@ -71,9 +95,19 @@ func Names(
 		References:    *refs,
 		Selector:      selector,
 		To:            target,
-		Extract:       readyExternalName(self),
+		Extract:       readyExternalNames(self),
 		Namespace:     namespace,
 	})
+	if err != nil {
+		return errors.Wrap(err, path)
+	}
+
+	// The resolver takes the selector path when no reference is set, or when
+	// the selector's resolve policy is Always, and the reference path
+	// otherwise.
+	fromSelector := selector != nil && (len(*refs) == 0 || selector.Policy.IsResolvePolicyAlways())
+
+	err = requireReady(rsp.ResolvedValues, rsp.ResolvedReferences, fromSelector, selector)
 	if err != nil {
 		return errors.Wrap(err, path)
 	}
@@ -83,10 +117,37 @@ func Names(
 	return nil
 }
 
+// requireReady returns an error for the first value that names a target that
+// is not Ready, unless the policy that applies to it is Optional: that of the
+// selector when fromSelector, and that of the paired reference otherwise.
+func requireReady(values []string, refs []xpv2.Reference, fromSelector bool, selector *xpv2.Selector) error {
+	for idx, value := range values {
+		if !strings.HasPrefix(value, unreadyPrefix) {
+			continue
+		}
+
+		var policy *xpv2.Policy
+
+		switch {
+		case fromSelector:
+			policy = selector.Policy
+		case idx < len(refs):
+			policy = refs[idx].Policy
+		}
+
+		if !policy.IsResolutionPolicyOptional() {
+			return errors.New(errNotReady)
+		}
+	}
+
+	return nil
+}
+
 // withoutUnresolved returns values and refs, which the resolver pairs up by
 // index, without the entries that resolved to the referencing resource
-// itself, and values without the entries that resolved to nothing: their refs
-// are kept so that a target that is not Ready yet is not forgotten.
+// itself, and values without the entries that resolved to nothing or to a
+// target that is not Ready: their refs are kept so that a target that is not
+// Ready yet is not forgotten.
 func withoutUnresolved(values []string, refs []xpv2.Reference) ([]string, []xpv2.Reference) {
 	if len(values) != len(refs) {
 		return values, refs
@@ -102,7 +163,7 @@ func withoutUnresolved(values []string, refs []xpv2.Reference) ([]string, []xpv2
 
 		keptRefs = append(keptRefs, refs[idx])
 
-		if value != "" {
+		if value != "" && !strings.HasPrefix(value, unreadyPrefix) {
 			keptValues = append(keptValues, value)
 		}
 	}
