@@ -115,7 +115,7 @@ func IsCleanupPolicyUpToDate(cr *contentv1alpha1.CleanupPolicy, observed *Cleanu
 	}
 
 	return helpers.IsComparablePtrEqualComparablePtr(params.CriteriaReleaseType, observed.CriteriaReleaseType) &&
-		helpers.IsComparablePtrEqualComparable(params.Retain, int(observed.GetRetain()))
+		(params.Retain == nil || helpers.ClampInt32(*params.Retain) == observed.GetRetain())
 }
 
 // GenerateCleanupPolicyObservation returns the observed policy state.
