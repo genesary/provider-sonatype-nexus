@@ -393,7 +393,7 @@ func TestObserveAzure(t *testing.T) {
 			e, _ := newAzureTestExternal(t, &mockAzureClient{}, withAccountKeySecret(!tc.noSecret)...)
 
 			// Record the fingerprint of the current Secret as applied.
-			fingerprint, err := azureCredentialsFingerprint(ctx, e.kube, cr)
+			fingerprint, err := credentialsFingerprint(ctx, e.kube, cr)
 			if err == nil {
 				cr.Status.AtProvider.CredentialsFingerprint = fingerprint
 			}

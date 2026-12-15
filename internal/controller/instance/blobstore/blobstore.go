@@ -39,9 +39,11 @@ const (
 	errDeleteBlobStore = "cannot delete blob store from Nexus"
 	// errGetAccountKey is returned when reading the Azure account key fails.
 	errGetAccountKey = "cannot get Azure account key from secret"
-	// errFingerprint is returned when the Azure account key Secret cannot be
+	// errGetS3Credentials is returned when reading an S3 credential fails.
+	errGetS3Credentials = "cannot get S3 credentials from secret"
+	// errFingerprint is returned when the credentials Secrets cannot be
 	// fingerprinted.
-	errFingerprint = "cannot fingerprint Azure account key secret"
+	errFingerprint = "cannot fingerprint blob store credentials secrets"
 
 	// blobStoreTypeS3 is the string identifier for S3-type blob stores.
 	blobStoreTypeS3 = "S3"
@@ -184,9 +186,9 @@ func (e *external) Create(ctx context.Context, blobStore *instancev1alpha1.BlobS
 
 	switch blobStore.Spec.ForProvider.Type {
 	case blobStoreTypeS3:
-		err = e.s3Client.Create(ctx, generateS3BlobStore(blobStore))
+		return createWithCredentials(ctx, e.kube, blobStore, e.resolveS3BlobStore, e.s3Client.Create)
 	case blobStoreTypeAzure:
-		return e.createAzureBlobStore(ctx, blobStore)
+		return createWithCredentials(ctx, e.kube, blobStore, e.resolveAzureBlobStore, e.azureClient.Create)
 	default:
 		err = e.fileClient.Create(ctx, generateFileBlobStore(blobStore))
 	}
@@ -208,9 +210,9 @@ func (e *external) Update(ctx context.Context, blobStore *instancev1alpha1.BlobS
 
 	switch blobStore.Spec.ForProvider.Type {
 	case blobStoreTypeS3:
-		err = e.s3Client.Update(ctx, name, generateS3BlobStore(blobStore))
+		return updateWithCredentials(ctx, name, blobStore, e.resolveS3BlobStore, e.s3Client.Update)
 	case blobStoreTypeAzure:
-		return e.updateAzureBlobStore(ctx, name, blobStore)
+		return updateWithCredentials(ctx, name, blobStore, e.resolveAzureBlobStore, e.azureClient.Update)
 	default:
 		err = e.fileClient.Update(ctx, name, generateFileBlobStoreUpdate(blobStore))
 	}
@@ -243,23 +245,30 @@ func (e *external) Disconnect(ctx context.Context) error {
 	return nil
 }
 
-// createAzureBlobStore creates an Azure blob store with the account key read
-// from its Secret, and records the fingerprint of the applied key.
-func (e *external) createAzureBlobStore(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (managed.ExternalCreation, error) {
-	model, fingerprint, err := e.resolveAzureBlobStore(ctx, blobStore)
+// createWithCredentials creates a blob store with the model resolve builds
+// from its credentials Secrets, and records the fingerprint of the applied
+// credentials in its status through kube.
+func createWithCredentials[T any](
+	ctx context.Context,
+	kube client.Client,
+	blobStore *instancev1alpha1.BlobStore,
+	resolve func(context.Context, *instancev1alpha1.BlobStore) (T, string, error),
+	create func(context.Context, T) error,
+) (managed.ExternalCreation, error) {
+	model, fingerprint, err := resolve(ctx, blobStore)
 	if err != nil {
 		return managed.ExternalCreation{}, err
 	}
 
-	err = e.azureClient.Create(ctx, model)
+	err = create(ctx, model)
 	if err != nil {
 		return managed.ExternalCreation{}, errors.Wrap(err, errCreateBlobStore)
 	}
 
 	if fingerprint != "" {
 		// Non-fatal: without a recorded fingerprint the next Observe reports
-		// drift and Update re-applies the account key.
-		_ = nexus.PatchStatus(ctx, e.kube, blobStore, func(bs *instancev1alpha1.BlobStore) {
+		// drift and Update re-applies the credentials.
+		_ = nexus.PatchStatus(ctx, kube, blobStore, func(bs *instancev1alpha1.BlobStore) {
 			bs.Status.AtProvider.CredentialsFingerprint = fingerprint
 		})
 	}
@@ -271,15 +280,22 @@ func (e *external) createAzureBlobStore(ctx context.Context, blobStore *instance
 	return managed.ExternalCreation{}, nil
 }
 
-// updateAzureBlobStore updates an Azure blob store with the account key read
-// from its Secret, and records the fingerprint of the applied key.
-func (e *external) updateAzureBlobStore(ctx context.Context, name string, blobStore *instancev1alpha1.BlobStore) (managed.ExternalUpdate, error) {
-	model, fingerprint, err := e.resolveAzureBlobStore(ctx, blobStore)
+// updateWithCredentials updates the blob store named name with the model
+// resolve builds from its credentials Secrets, and records the fingerprint
+// of the applied credentials.
+func updateWithCredentials[T any](
+	ctx context.Context,
+	name string,
+	blobStore *instancev1alpha1.BlobStore,
+	resolve func(context.Context, *instancev1alpha1.BlobStore) (T, string, error),
+	update func(context.Context, string, T) error,
+) (managed.ExternalUpdate, error) {
+	model, fingerprint, err := resolve(ctx, blobStore)
 	if err != nil {
 		return managed.ExternalUpdate{}, err
 	}
 
-	err = e.azureClient.Update(ctx, name, model)
+	err = update(ctx, name, model)
 	if err != nil {
 		return managed.ExternalUpdate{}, errors.Wrap(err, errUpdateBlobStore)
 	}
@@ -289,14 +305,74 @@ func (e *external) updateAzureBlobStore(ctx context.Context, name string, blobSt
 	return managed.ExternalUpdate{}, nil
 }
 
+// resolveS3BlobStore reads the credentials of an S3 blob store and builds the
+// blob store Nexus is sent. It returns the fingerprint of the Secrets it read.
+func (e *external) resolveS3BlobStore(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (v395.S3BlobStoreApiModel, string, error) {
+	secrets := nexus.MemoizeSecrets(e.kube)
+
+	fingerprint, err := credentialsFingerprint(ctx, secrets, blobStore)
+	if err != nil {
+		return v395.S3BlobStoreApiModel{}, "", err
+	}
+
+	model := generateS3BlobStore(blobStore)
+
+	s3Config := blobStore.Spec.ForProvider.S3Config
+	if s3Config == nil {
+		return model, fingerprint, nil
+	}
+
+	var creds s3Credentials
+
+	for _, field := range []struct {
+		ref   *xpv2.LocalSecretKeySelector
+		value *string
+	}{
+		{s3Config.AccessKeyIDSecretRef, &creds.AccessKeyID},
+		{s3Config.SecretAccessKeySecretRef, &creds.SecretAccessKey},
+		{s3Config.SessionTokenSecretRef, &creds.SessionToken},
+	} {
+		if field.ref == nil {
+			continue
+		}
+
+		*field.value, err = nexus.GetSecretValue(ctx, secrets, blobStore.GetNamespace(), field.ref)
+		if err != nil {
+			return v395.S3BlobStoreApiModel{}, "", errors.Wrap(err, errGetS3Credentials)
+		}
+
+		if *field.value == "" {
+			return v395.S3BlobStoreApiModel{}, "", errors.Errorf("%s: secret key %q is empty", errGetS3Credentials, field.ref.Key)
+		}
+	}
+
+	setS3Credentials(&model, creds)
+
+	return model, fingerprint, nil
+}
+
 // observeFileBlobStore handles Observe for File-type blob stores.
 func (e *external) observeFileBlobStore(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (managed.ExternalObservation, error) {
 	return observeTypedBlobStore(ctx, blobStore, e, e.fileClient.Get, generateFileBlobStoreObservation, isFileBlobStoreUpToDate)
 }
 
-// observeS3BlobStore handles Observe for S3-type blob stores.
+// observeS3BlobStore handles Observe for S3-type blob stores. Nexus never
+// reports the secret access key or the session token, so the blob store is
+// only up to date when the fingerprint of its credentials Secrets is the one
+// last applied. The Secrets are only read once the blob store is found in
+// sync with the rest of the spec.
 func (e *external) observeS3BlobStore(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (managed.ExternalObservation, error) {
-	return observeTypedBlobStore(ctx, blobStore, e, e.s3Client.Get, generateS3BlobStoreObservation, isS3BlobStoreUpToDate)
+	obs, err := observeTypedBlobStore(ctx, blobStore, e, e.s3Client.Get, generateS3BlobStoreObservation, isS3BlobStoreUpToDate)
+	if err != nil || !obs.ResourceUpToDate {
+		return obs, err
+	}
+
+	obs.ResourceUpToDate, err = e.credentialsUpToDate(ctx, blobStore)
+	if err != nil {
+		return managed.ExternalObservation{}, err
+	}
+
+	return obs, nil
 }
 
 // observeAzureBlobStore handles Observe for Azure-type blob stores. Nexus
@@ -312,7 +388,7 @@ func (e *external) observeAzureBlobStore(ctx context.Context, blobStore *instanc
 		return obs, err
 	}
 
-	obs.ResourceUpToDate, err = e.azureCredentialsUpToDate(ctx, blobStore)
+	obs.ResourceUpToDate, err = e.credentialsUpToDate(ctx, blobStore)
 	if err != nil {
 		return managed.ExternalObservation{}, err
 	}
@@ -320,16 +396,15 @@ func (e *external) observeAzureBlobStore(ctx context.Context, blobStore *instanc
 	return obs, nil
 }
 
-// azureCredentialsUpToDate reports whether the fingerprint of the account key
-// Secret of an Azure blob store is the one last applied. A blob store being
-// deleted is always up to date, so that a deleted Secret cannot block its
-// deletion.
-func (e *external) azureCredentialsUpToDate(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (bool, error) {
+// credentialsUpToDate reports whether the fingerprint of the credentials
+// Secrets of a blob store is the one last applied. A blob store being deleted
+// is always up to date, so that a deleted Secret cannot block its deletion.
+func (e *external) credentialsUpToDate(ctx context.Context, blobStore *instancev1alpha1.BlobStore) (bool, error) {
 	if meta.WasDeleted(blobStore) {
 		return true, nil
 	}
 
-	fingerprint, err := azureCredentialsFingerprint(ctx, e.kube, blobStore)
+	fingerprint, err := credentialsFingerprint(ctx, e.kube, blobStore)
 	if err != nil {
 		return false, err
 	}
@@ -345,7 +420,7 @@ func (e *external) resolveAzureBlobStore(ctx context.Context, blobStore *instanc
 	// key, so the recorded fingerprint describes exactly the key applied.
 	secrets := nexus.MemoizeSecrets(e.kube)
 
-	fingerprint, err := azureCredentialsFingerprint(ctx, secrets, blobStore)
+	fingerprint, err := credentialsFingerprint(ctx, secrets, blobStore)
 	if err != nil {
 		return v395.AzureBlobStoreApiModel{}, "", err
 	}
@@ -369,13 +444,32 @@ func (e *external) resolveAzureBlobStore(ctx context.Context, blobStore *instanc
 	return generateAzureBlobStore(blobStore, accountKey), fingerprint, nil
 }
 
-// azureCredentialsFingerprint fingerprints the account key Secret an Azure
-// blob store references, reading it through kube. It is empty when the blob
-// store references none.
-func azureCredentialsFingerprint(ctx context.Context, kube client.Reader, blobStore *instancev1alpha1.BlobStore) (string, error) {
-	fingerprint, err := nexus.CredentialsFingerprint(ctx, kube, blobStore.GetNamespace(), nil, accountKeySecretRef(blobStore))
+// credentialsFingerprint fingerprints the credentials Secrets a blob store
+// references, reading them through kube: the account key of an Azure blob
+// store, or the access key pair and session token of an S3 one. It is empty
+// when the blob store references none.
+func credentialsFingerprint(ctx context.Context, kube client.Reader, blobStore *instancev1alpha1.BlobStore) (string, error) {
+	fingerprint, err := nexus.CredentialsFingerprint(ctx, kube, blobStore.GetNamespace(), nil, credentialsSecretRefs(blobStore)...)
 
 	return fingerprint, errors.Wrap(err, errFingerprint)
+}
+
+// credentialsSecretRefs returns the credentials Secret references of a blob
+// store of its type, nil ones included.
+func credentialsSecretRefs(blobStore *instancev1alpha1.BlobStore) []*xpv2.LocalSecretKeySelector {
+	switch blobStore.Spec.ForProvider.Type {
+	case blobStoreTypeS3:
+		s3Config := blobStore.Spec.ForProvider.S3Config
+		if s3Config == nil {
+			return nil
+		}
+
+		return []*xpv2.LocalSecretKeySelector{s3Config.AccessKeyIDSecretRef, s3Config.SecretAccessKeySecretRef, s3Config.SessionTokenSecretRef}
+	case blobStoreTypeAzure:
+		return []*xpv2.LocalSecretKeySelector{accountKeySecretRef(blobStore)}
+	default:
+		return nil
+	}
 }
 
 // accountKeySecretRef returns the account key Secret reference of an Azure
@@ -447,15 +541,63 @@ func generateS3BlobStore(blobStoreCR *instancev1alpha1.BlobStore) v395.S3BlobSto
 	}
 
 	s3Config := blobStoreCR.Spec.ForProvider.S3Config
-	if s3Config != nil {
-		s3BlobStore.BucketConfiguration.Bucket = v395.S3BlobStoreApiBucket{
-			Name:   s3Config.Bucket,
-			Region: ptr.Deref(s3Config.Region, defaultS3Region),
-			Prefix: s3Config.Prefix,
+	if s3Config == nil {
+		return s3BlobStore
+	}
+
+	s3BlobStore.BucketConfiguration.Bucket = v395.S3BlobStoreApiBucket{
+		Name:   s3Config.Bucket,
+		Region: ptr.Deref(s3Config.Region, defaultS3Region),
+		Prefix: s3Config.Prefix,
+	}
+
+	if s3Config.Endpoint != nil || s3Config.ForcePathStyle != nil {
+		s3BlobStore.BucketConfiguration.AdvancedBucketConnection = &v395.S3BlobStoreApiAdvancedBucketConnection{
+			Endpoint:       s3Config.Endpoint,
+			ForcePathStyle: s3Config.ForcePathStyle,
 		}
 	}
 
+	if s3Config.AssumeRole != nil {
+		s3BlobStore.BucketConfiguration.BucketSecurity = &v395.S3BlobStoreApiBucketSecurity{Role: s3Config.AssumeRole}
+	}
+
 	return s3BlobStore
+}
+
+// s3Credentials are the credentials of an S3 blob store read from the
+// Secrets its spec references, empty when it references none.
+type s3Credentials struct {
+	AccessKeyID     string
+	SecretAccessKey string
+	SessionToken    string
+}
+
+// setS3Credentials sets the non-empty creds on the bucket security of
+// s3BlobStore.
+func setS3Credentials(s3BlobStore *v395.S3BlobStoreApiModel, creds s3Credentials) {
+	if creds == (s3Credentials{}) {
+		return
+	}
+
+	security := s3BlobStore.BucketConfiguration.BucketSecurity
+	if security == nil {
+		security = &v395.S3BlobStoreApiBucketSecurity{}
+		s3BlobStore.BucketConfiguration.BucketSecurity = security
+	}
+
+	for _, field := range []struct {
+		value  string
+		target **string
+	}{
+		{creds.AccessKeyID, &security.AccessKeyId},
+		{creds.SecretAccessKey, &security.SecretAccessKey},
+		{creds.SessionToken, &security.SessionToken},
+	} {
+		if field.value != "" {
+			*field.target = new(field.value)
+		}
+	}
 }
 
 // generateAzureBlobStore generates an Azure blob store from the CR spec and
@@ -534,6 +676,15 @@ func generateS3BlobStoreObservation(_ string, s3BlobStore *v395.S3BlobStoreApiMo
 
 	if bucket.GetPrefix() != "" {
 		obs.BucketPrefix = bucket.Prefix
+	}
+
+	if connection := s3BlobStore.BucketConfiguration.AdvancedBucketConnection; connection != nil {
+		obs.Endpoint = connection.Endpoint
+		obs.ForcePathStyle = connection.ForcePathStyle
+	}
+
+	if security := s3BlobStore.BucketConfiguration.BucketSecurity; security != nil {
+		obs.AssumeRole = security.Role
 	}
 
 	return obs
@@ -664,7 +815,10 @@ func isS3BucketConfigUpToDate(blobStoreCR *instancev1alpha1.BlobStore) bool {
 	}
 
 	return matchesOptionalString(s3Config.Region, obs.BucketRegion) &&
-		matchesOptionalString(s3Config.Prefix, obs.BucketPrefix)
+		matchesOptionalString(s3Config.Prefix, obs.BucketPrefix) &&
+		matchesOptionalString(s3Config.Endpoint, obs.Endpoint) &&
+		matchesOptionalString(s3Config.AssumeRole, obs.AssumeRole) &&
+		(s3Config.ForcePathStyle == nil || *s3Config.ForcePathStyle == ptr.Deref(obs.ForcePathStyle, false))
 }
 
 // matchesOptionalString reports whether an observed value satisfies a spec

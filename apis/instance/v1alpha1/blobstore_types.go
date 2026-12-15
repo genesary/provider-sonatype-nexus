@@ -175,6 +175,16 @@ type BlobStoreObservation struct {
 	// BucketPrefix is the observed bucket prefix of an S3 blob store.
 	BucketPrefix *string `json:"bucketPrefix,omitempty"`
 
+	// Endpoint is the observed custom endpoint of an S3 blob store.
+	Endpoint *string `json:"endpoint,omitempty"`
+
+	// ForcePathStyle is whether the observed S3 blob store uses path-style
+	// access.
+	ForcePathStyle *bool `json:"forcePathStyle,omitempty"`
+
+	// AssumeRole is the observed IAM role an S3 blob store assumes.
+	AssumeRole *string `json:"assumeRole,omitempty"`
+
 	// BucketExpirationDays is the observed number of days before deleted
 	// blobs expire from the S3 bucket.
 	//
@@ -196,9 +206,10 @@ type BlobStoreObservation struct {
 	// downloads through SAS URLs.
 	PreSignedURLEnabled *bool `json:"preSignedUrlEnabled,omitempty"`
 
-	// CredentialsFingerprint identifies the Azure account key last applied
-	// to Nexus, which Nexus never reports back. It changes when the
-	// referenced Secret changes or is repointed, which triggers an update.
+	// CredentialsFingerprint identifies the credentials last applied to Nexus
+	// from Secrets: the Azure account key, or the S3 access key pair and
+	// session token. It changes when a referenced Secret changes or is
+	// repointed, which triggers an update.
 	CredentialsFingerprint string `json:"credentialsFingerprint,omitempty"`
 }
 

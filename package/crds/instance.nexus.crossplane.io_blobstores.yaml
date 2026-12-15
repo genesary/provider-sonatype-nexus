@@ -306,6 +306,10 @@ spec:
                     description: AccountName is the observed storage account of an
                       Azure blob store.
                     type: string
+                  assumeRole:
+                    description: AssumeRole is the observed IAM role an S3 blob store
+                      assumes.
+                    type: string
                   authenticationMethod:
                     description: |-
                       AuthenticationMethod is the observed authentication method of an Azure
@@ -348,10 +352,20 @@ spec:
                     type: string
                   credentialsFingerprint:
                     description: |-
-                      CredentialsFingerprint identifies the Azure account key last applied
-                      to Nexus, which Nexus never reports back. It changes when the
-                      referenced Secret changes or is repointed, which triggers an update.
+                      CredentialsFingerprint identifies the credentials last applied to Nexus
+                      from Secrets: the Azure account key, or the S3 access key pair and
+                      session token. It changes when a referenced Secret changes or is
+                      repointed, which triggers an update.
                     type: string
+                  endpoint:
+                    description: Endpoint is the observed custom endpoint of an S3
+                      blob store.
+                    type: string
+                  forcePathStyle:
+                    description: |-
+                      ForcePathStyle is whether the observed S3 blob store uses path-style
+                      access.
+                    type: boolean
                   name:
                     description: Name is the observed blob store name.
                     type: string
