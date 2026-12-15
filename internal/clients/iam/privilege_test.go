@@ -247,3 +247,18 @@ func TestPrivilegeUnsetActionsAreNotManaged(t *testing.T) {
 		t.Error("IsPrivilegeUpToDate() = true, want false when the spec sets other actions")
 	}
 }
+
+// TestIsPrivilegeUpToDate_WildcardActionsIgnored tests that the actions of a
+// wildcard privilege, which Nexus neither takes nor reports, are not compared.
+func TestIsPrivilegeUpToDate_WildcardActionsIgnored(t *testing.T) {
+	t.Parallel()
+
+	cr := newPrivilegeCR(privilegeTypeWildcard, func(p *iamv1alpha1.PrivilegeParameters) {
+		p.Pattern = new("nexus:*")
+	})
+	cr.Status.AtProvider.Actions = nil
+
+	if !IsPrivilegeUpToDate(cr) {
+		t.Error("IsPrivilegeUpToDate() = false, want true for a wildcard privilege Nexus reports without actions")
+	}
+}

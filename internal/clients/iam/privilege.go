@@ -166,8 +166,9 @@ func IsPrivilegeUpToDate(privCR *iamv1alpha1.Privilege) bool {
 		return false
 	}
 
-	// Actions the spec leaves unset are not managed.
-	if spec.Actions != nil && !helpers.AreStringSlicesEqual(spec.Actions, obs.Actions) {
+	// Actions the spec leaves unset are not managed. Wildcard privileges have
+	// none.
+	if spec.Type != privilegeTypeWildcard && spec.Actions != nil && !helpers.AreStringSlicesEqual(spec.Actions, obs.Actions) {
 		return false
 	}
 
