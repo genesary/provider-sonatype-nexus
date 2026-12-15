@@ -211,3 +211,52 @@ func TestIsUserTokenConfigUpToDate_ExpirationDaysDropped(t *testing.T) {
 		t.Error("IsUserTokenConfigUpToDate() = true, want false when expirationDays was dropped")
 	}
 }
+
+// TestIsRoleUpToDate_ListsComparedAsSets tests that repeated privileges and
+// roles, which Nexus stores once, are not reported as drift, while a missing
+// one is.
+func TestIsRoleUpToDate_ListsComparedAsSets(t *testing.T) {
+	t.Parallel()
+
+	cr := &iamv1alpha1.Role{}
+	cr.Spec.ForProvider = iamv1alpha1.RoleParameters{
+		ID: "dev", Name: "dev", Description: new(""),
+		Privileges: []string{"nx-healthcheck-read", "nx-healthcheck-read"},
+		Roles:      []string{"nx-anonymous", "nx-anonymous"},
+	}
+	cr.Status.AtProvider = GenerateRoleObservation(&v395.RoleXOResponse{
+		Id:         new("dev"),
+		Name:       new("dev"),
+		Privileges: []string{"nx-healthcheck-read"},
+		Roles:      []string{"nx-anonymous"},
+	})
+
+	if !IsRoleUpToDate(cr) {
+		t.Fatal("IsRoleUpToDate() = false, want true when Nexus stored the repeated entries once")
+	}
+
+	cr.Spec.ForProvider.Privileges = append(cr.Spec.ForProvider.Privileges, "nx-metrics-all")
+
+	if IsRoleUpToDate(cr) {
+		t.Error("IsRoleUpToDate() = true, want false for a missing privilege")
+	}
+}
+
+// TestIsUserUpToDate_RolesComparedAsSet tests that repeated roles, which
+// Nexus stores once, are not reported as drift, while a missing one is.
+func TestIsUserUpToDate_RolesComparedAsSet(t *testing.T) {
+	t.Parallel()
+
+	cr := newUserCR(&v395.ApiUser{UserId: "alice", Status: "active", Source: "default", Roles: []string{"nx-anonymous"}})
+	cr.Spec.ForProvider.Roles = []string{"nx-anonymous", "nx-anonymous"}
+
+	if !IsUserUpToDate(cr) {
+		t.Fatal("IsUserUpToDate() = false, want true when Nexus stored the repeated role once")
+	}
+
+	cr.Spec.ForProvider.Roles = append(cr.Spec.ForProvider.Roles, "nx-admin")
+
+	if IsUserUpToDate(cr) {
+		t.Error("IsUserUpToDate() = true, want false for a missing role")
+	}
+}
