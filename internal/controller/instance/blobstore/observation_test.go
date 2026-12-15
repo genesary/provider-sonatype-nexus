@@ -181,3 +181,48 @@ func TestObserveRecordsNameTypeAndStats(t *testing.T) {
 		t.Errorf("AtProvider.Path = %v, want /data/blobs/test", observed.Path)
 	}
 }
+
+// TestObserveS3EmptyPrefixAndRegion tests that an empty prefix or region in
+// the spec matches a blob store that has none, and that a set one does not.
+func TestObserveS3EmptyPrefixAndRegion(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		config instancev1alpha1.S3Config
+		want   bool
+	}{
+		"EmptyPrefix":      {config: instancev1alpha1.S3Config{Bucket: "test-bucket", Prefix: new("")}, want: true},
+		"EmptyRegion":      {config: instancev1alpha1.S3Config{Bucket: "test-bucket", Region: new("")}, want: true},
+		"PrefixNotInNexus": {config: instancev1alpha1.S3Config{Bucket: "test-bucket", Prefix: new("artifacts")}, want: false},
+		"RegionNotInNexus": {config: instancev1alpha1.S3Config{Bucket: "test-bucket", Region: new("eu-west-1")}, want: false},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cr := newBlobStoreCR("test-s3-blobstore", "S3")
+			cr.Spec.ForProvider.S3Config = &tc.config
+
+			s3Client := &mockS3Client{
+				GetFn: func(_ string) (*v395.S3BlobStoreApiModel, error) {
+					return &v395.S3BlobStoreApiModel{
+						Name: "test-s3-blobstore",
+						BucketConfiguration: v395.S3BlobStoreApiBucketConfiguration{
+							Bucket: v395.S3BlobStoreApiBucket{Name: "test-bucket", Prefix: new("")},
+						},
+					}, nil
+				},
+			}
+
+			observation, err := newTestExternal(nil, s3Client, nil).Observe(context.Background(), cr)
+			if err != nil {
+				t.Fatalf("Observe() error = %v", err)
+			}
+
+			if observation.ResourceUpToDate != tc.want {
+				t.Errorf("Observe() ResourceUpToDate = %t, want %t", observation.ResourceUpToDate, tc.want)
+			}
+		})
+	}
+}
