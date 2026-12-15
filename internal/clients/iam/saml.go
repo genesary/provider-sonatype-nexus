@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"io"
 	"reflect"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/pkg/errors"
@@ -62,19 +63,22 @@ func (c *samlClient) Delete(ctx context.Context) error {
 	return nexus.APIError(c.api.DeleteSecuritySaml(ctx).Execute())
 }
 
+// byteOrderMark is the Unicode byte order mark, U+FEFF.
+const byteOrderMark = '\uFEFF'
+
 // ErrNotIdPMetadata is returned by ParseIdPMetadata for anything but SAML
 // metadata.
 var ErrNotIdPMetadata = errors.New("not a SAML metadata XML document")
 
 // ParseIdPMetadata checks that data is SAML metadata, and returns it without
-// byte order mark and surrounding whitespace, neither of which may precede an
-// XML declaration.
+// the byte order marks and whitespace around it, neither of which may precede
+// an XML declaration. It returns its own output unchanged.
 //
 // It rejects what a misconfigured source serves instead, such as a login page
 // or another key of a Secret, whose content must not be sent to Nexus. Nexus
 // validates the metadata itself.
 func ParseIdPMetadata(data []byte) ([]byte, error) {
-	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	data = bytes.TrimFunc(data, func(r rune) bool { return unicode.IsSpace(r) || r == byteOrderMark })
 
 	// The metadata is sent as JSON, which would mangle anything but UTF-8.
 	if !utf8.Valid(data) {
