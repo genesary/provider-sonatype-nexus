@@ -141,20 +141,23 @@ func TestDoRedactsTransportErrors(t *testing.T) {
 func TestParseAndNewRequestRedactUnparseableURLs(t *testing.T) {
 	t.Parallel()
 
-	const rawURL = "https://admin:p%ss@nexus.example.com/?token=secret"
+	for _, rawURL := range []string{
+		"https://admin:p%QZss@nexus.example.com/?token=secret",
+		"https://admin:QZ/ss@nexus.example.com/?token=secret",
+	} {
+		_, parseErr := ParseURL(rawURL)
+		_, requestErr := NewRequest(context.Background(), http.MethodGet, rawURL, http.NoBody)
 
-	_, parseErr := ParseURL(rawURL)
-	_, requestErr := NewRequest(context.Background(), http.MethodGet, rawURL, http.NoBody)
+		for name, err := range map[string]error{"ParseURL": parseErr, "NewRequest": requestErr} {
+			if err == nil {
+				t.Errorf("%s(%q) error = nil, want a parse error", name, rawURL)
 
-	for name, err := range map[string]error{"ParseURL": parseErr, "NewRequest": requestErr} {
-		if err == nil {
-			t.Errorf("%s() error = nil, want a parse error", name)
+				continue
+			}
 
-			continue
-		}
-
-		if strings.Contains(err.Error(), "admin") || strings.Contains(err.Error(), "secret") {
-			t.Errorf("%s() error = %q reports the URL", name, err.Error())
+			if msg := err.Error(); strings.Contains(msg, "admin") || strings.Contains(msg, "QZ") || strings.Contains(msg, "secret") {
+				t.Errorf("%s(%q) error = %q reports the URL", name, rawURL, msg)
+			}
 		}
 	}
 }
